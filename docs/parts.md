@@ -21,7 +21,7 @@
 |---|---|---|---|
 | Micro USB 데이터 케이블 2m | [디바이스마트 12538415](https://www.devicemart.co.kr/goods/view?no=12538415) | 1 | 2,420 |
 | 자 30cm | [쿠팡 9535373215](https://www.coupang.com/vp/products/9535373215) | 1 | 1,400 |
-| 체스보드 A4 인쇄 | `results/calib/chessboard_9x7_20mm.pdf` (실제 크기 인쇄) | 1 | 0 |
+| 체스보드 A4 인쇄 | `results/calib/chessboard_9x7_7mm.pdf` (실제 크기 인쇄) | 1 | 0 |
 
 ## D (LED 자동 점멸, 납땜 없음)
 

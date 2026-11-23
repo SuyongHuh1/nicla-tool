@@ -46,9 +46,9 @@ D는 주행 중 액체 판별을 넣기로 했기 때문에 추가한 실험이�
 ## B. ToF 높이 + 화면 크기 (40분)
 
 **화면 크기 먼저 (5분)**
-1. `py laptop\calibrate.py board`로 만든 `results\calib\chessboard_9x7_20mm.pdf`를 **실제 크기(100%)**로 인쇄, 바닥에 테이프로 평평하게 붙임
+1. `py laptop\calibrate.py board --square-mm 7`로 만든 `results\calib\chessboard_9x7_7mm.pdf`를 **실제 크기(100%)**로 인쇄, 바닥에 테이프로 평평하게 붙임
 2. 뷰어를 켜고 **C** 키 → `captures\` 폴더에 사진 저장
-3. `py laptop\calibrate.py floor captures\<저장된 파일>.jpg`
+3. `py laptop\calibrate.py floor captures\<저장된 파일>.jpg --square-mm 7`
    → 1px이 몇 mm인지, 바닥이 얼마나 보이는지 출력
 
 **ToF 높이 (35분)**

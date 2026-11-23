@@ -2,11 +2,11 @@
 
 Subcommands
   board       print-ready chessboard PNG (A4, 300 dpi)
-                py laptop\\calibrate.py board --cols 9 --rows 7 --square-mm 20
+                py laptop\\calibrate.py board --cols 9 --rows 7 --square-mm 7
   intrinsics  lens calibration from 10-20 photos of the board at different poses (optional)
-                py laptop\\calibrate.py intrinsics captures\\cal_*.jpg
+                py laptop\\calibrate.py intrinsics captures\\cal_*.jpg --square-mm 7
   floor       board lying flat on the floor in the mounted camera view
-                py laptop\\calibrate.py floor captures\\floor_h65_t45.jpg [--intrinsics results\\calib\\intrinsics.json]
+                py laptop\\calibrate.py floor captures\\floor_h65_t45.jpg --square-mm 7 [--intrinsics results\\calib\\intrinsics.json]
 
 `floor` computes the image->floor homography and reports mm per pixel, the
 visible floor area and the FOMO cell size on the floor (96x96 input, 8 px cells).
@@ -24,6 +24,7 @@ import numpy as np
 
 FOMO_INPUT = 96
 FOMO_STRIDE = 8
+DEFAULT_SQUARE_MM = 7.0
 
 
 # ------------------------------------------------------------------ board
@@ -163,7 +164,8 @@ def main(argv=None):
         s = sub.add_parser(name)
         s.add_argument("--cols", type=int, default=9, help="squares across")
         s.add_argument("--rows", type=int, default=7, help="squares down")
-        s.add_argument("--square-mm", type=float, default=20.0)
+        s.add_argument("--square-mm", type=float, default=DEFAULT_SQUARE_MM,
+                       help="printed chessboard square size in mm (default: %(default)g)")
         s.add_argument("--out", default=os.path.join("results", "calib"))
         if name in ("intrinsics", "floor"):
             s.add_argument("images", nargs="+")

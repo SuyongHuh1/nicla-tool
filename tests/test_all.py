@@ -146,7 +146,7 @@ def test_floor_calibration_recovers_scale(tmp_path):
     p = tmp_path / "floor.jpg"
     cv2.imwrite(str(p), view)
     out = tmp_path / "calib"
-    assert calibrate.main(["floor", str(p), "--out", str(out)]) == 0
+    assert calibrate.main(["floor", str(p), "--square-mm", "20", "--out", str(out)]) == 0
     rep = json.load(open(out / "floor_floor.json"))
     assert rep["fit_rms_mm"] < 1.0
     # near (bottom) edge of the board: 180 mm over 220 px; far edge 180 mm over 140 px
