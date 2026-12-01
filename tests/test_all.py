@@ -238,6 +238,8 @@ def test_board_stream_server_under_shim(tmp_path):
         assert got_pong
         last = hdrs[-1]
         assert last["drive"] == [100, -20]          # clamped
+        assert last["signal"] == 2                  # right turn -> signal 2
+        assert last["steer"] is None                # controller idle outside auto
         assert last["q"] == 20 and last["tof_mm"] is not None
         assert last["detector_view"] == "color_demo"
         assert last["pipeline"] == "color_demo"

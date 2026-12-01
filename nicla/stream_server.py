@@ -5,15 +5,18 @@
 # Protocol: see nicla/nvproto.py and docs/protocol.md.
 #
 # Files that must be on the board drive: main.py (this file), camlib.py,
-# nvproto.py, tinyml_roi.py, detection_config.py, labels.txt and wifi_config.py.
+# nvproto.py, tinyml_roi.py, approach_control.py, detection_config.py, labels.txt and wifi_config.py.
 #
 # In auto mode the phase-1 colour detector remains available until a FOMO
 # model is installed.  With a model, FOMO finds stool/urine centres and the
 # class-specific ROI refiner estimates the area the roller should cover.
 #
-# Vehicle control is NOT implemented yet: drive/stop commands are acknowledged
-# and stored in `state`, and vehicle_send() is the single place where the
-# vehicle team's UART code will go.
+# Vehicle link: one ASCII digit + "\n" per signal over UART
+#   0 stop  1 left  2 right  3 forward  4 backward
+# In "auto" mode approach_control.py chooses the signal from the detections.
+# In "manual" mode the viewer's WASD drive commands are mapped to the same
+# signals.  With VEHICLE_UART_ID = None nothing is sent; the signal is only
+# recorded in the stream header.
 
 import time
 import gc
@@ -25,6 +28,7 @@ import camlib
 import detection_config as detection_cfg
 import nvproto
 import tinyml_roi
+import approach_control
 
 try:
     import wifi_config as cfg
@@ -44,6 +48,14 @@ ILLUM_SETTLE = 1            # frames discarded after switching (sensor pipeline 
 LOCK_WITH_ILLUM = True      # set exposure with the LED on, so lit frames don't saturate
 FLICKER_SAFE = True         # exposure = whole number of 8.33 ms mains-flicker periods
 MAINS_HZ = 60
+# Vehicle UART.  Confirm the UART id / pins on your firmware's Nicla Vision
+# pinout before enabling.  Header pins are 3.3 V: use a level shifter for a 5 V
+# Arduino.
+VEHICLE_UART_ID = None      # e.g. 1; None = record only, nothing sent
+VEHICLE_BAUD = 115200
+SIGNAL_RESEND_MS = 100      # repeat the current signal so a vehicle-side
+                            # watchdog (stop after ~0.5 s silence) stays fed
+AUTO_PIPELINES = ("fomo_roi", "fomo_only")   # auto refuses the colour demo
 MODES = ("manual", "assist", "auto")
 ILLUM_MODES = ("off", "on", "alt")
 DETECTOR_VIEWS = ("fomo", "color_demo")
@@ -57,6 +69,7 @@ state = {
     "vehicle": "not_connected",
     "last_drive": None,      # (left, right) in percent, last command received
     "last_cmd_ms": None,
+    "signal": approach_control.STOP,   # last signal given to the vehicle
     "jpeg_q": JPEG_QUALITY,
     "tof_every": TOF_EVERY,
     "blobs": True,            # enables/disables the active detector
@@ -97,17 +110,62 @@ def wifi_up():
     return ip
 
 
-# ------------------------------------------------------------ vehicle stub
+# ------------------------------------------------------------ vehicle link
+vehicle_uart = None
+steer = None                # approach_control.ApproachController, made per frame size
+_last_sent = {"sig": None, "ms": 0}
+
+
+def vehicle_open():
+    global vehicle_uart
+    if VEHICLE_UART_ID is None:
+        return
+    try:
+        from machine import UART
+        vehicle_uart = UART(VEHICLE_UART_ID, VEHICLE_BAUD)
+        state["vehicle"] = "uart%s" % VEHICLE_UART_ID
+    except Exception as e:
+        print("# vehicle UART failed:", e)
+        state["vehicle"] = "uart_error"
+
+
+def vehicle_signal(sig, force=False):
+    """Send one signal (0..4).  Re-sent every SIGNAL_RESEND_MS, immediately
+    when it changes."""
+    now = time.ticks_ms()
+    state["signal"] = sig
+    if (not force and sig == _last_sent["sig"]
+            and time.ticks_diff(now, _last_sent["ms"]) < SIGNAL_RESEND_MS):
+        return
+    _last_sent["sig"], _last_sent["ms"] = sig, now
+    if vehicle_uart is not None:
+        try:
+            vehicle_uart.write(("%d\n" % sig).encode())
+        except Exception as e:
+            print("# vehicle UART write failed:", e)
+
+
+def drive_to_signal(left, right):
+    """Map the viewer's WASD wheel percentages to the 0..4 signal set."""
+    if left == 0 and right == 0:
+        return approach_control.STOP
+    if left > 0 and right > 0:
+        return approach_control.FORWARD
+    if left < 0 and right < 0:
+        return approach_control.BACKWARD
+    return approach_control.LEFT if left < right else approach_control.RIGHT
+
+
 def vehicle_send(left, right):
-    """Single hook for the vehicle team. Planned UART line protocol:
-         'M,<left>,<right>\\n'  (percent, -100..100)   'S\\n' (stop)
-    Until then this only records the command."""
     state["last_drive"] = (left, right)
     state["last_cmd_ms"] = time.ticks_ms()
+    vehicle_signal(drive_to_signal(left, right), force=True)
 
 
 def vehicle_stop():
     vehicle_send(0, 0)
+    if steer is not None:
+        steer.reset()
 
 
 # --------------------------------------------------------------- commands
@@ -120,14 +178,20 @@ def handle(cmd, replies):
     if t == "ping":
         replies["pong"] = {"seq": cmd.get("seq"), "bt": time.ticks_ms()}
     elif t == "drive":
+        if state["mode"] == "auto":
+            state["mode"] = "manual"     # any WASD key = manual takeover
+            vehicle_stop()
         vehicle_send(clamp(int(cmd.get("l", 0)), -100, 100), clamp(int(cmd.get("r", 0)), -100, 100))
         replies["ack"] = cmd.get("seq")
     elif t == "stop":
+        # Emergency stop also leaves auto, so the controller cannot restart.
+        state["mode"] = "manual"
         vehicle_stop()
         replies["ack"] = cmd.get("seq")
     elif t == "mode":
-        if cmd.get("m") in MODES:
+        if cmd.get("m") in MODES and cmd["m"] != state["mode"]:
             state["mode"] = cmd["m"]
+            vehicle_stop()            # every mode change starts from rest
         replies["ack"] = cmd.get("seq")
     elif t == "set":
         k = cmd.get("key")
@@ -173,6 +237,26 @@ def detect(img, detector, color_detector, temporal_filter):
         temporal_filter.reset()
         results = raw
     return results, active.name, pipeline
+
+
+def steer_step(dets, pipeline, now_ms):
+    """Auto mode: pick the signal from detections.  Returns status for the header."""
+    if state["mode"] != "auto":
+        return None
+    if pipeline not in AUTO_PIPELINES:
+        steer.reset()
+        steer.reason = "auto needs FOMO (pipeline=%s)" % pipeline
+        vehicle_signal(approach_control.STOP)
+        return steer.status()
+    vehicle_signal(steer.update(dets, now_ms))
+    return steer.status()
+
+
+def ensure_steer(w, h):
+    global steer
+    if steer is None or steer.w != w or steer.h != h:
+        steer = approach_control.ApproachController(
+            w, h, **getattr(detection_cfg, "APPROACH_CONTROL", {}))
 
 
 # ------------------------------------------------------------------ serve
@@ -224,12 +308,22 @@ def serve(client, cam, tof, cam_info, illum, detector, color_detector,
             detection_signature = signature
         dets, detector_name, pipeline = detect(
             img, detector, color_detector, temporal_filter)
+        ensure_steer(img.width(), img.height())
+        steer_info = steer_step(dets, pipeline, t_cap)
+        if state["mode"] != "auto":
+            # manual: repeat the held WASD signal; stop if the viewer goes quiet
+            if (state["signal"] != approach_control.STOP and state["last_cmd_ms"] is not None
+                    and time.ticks_diff(time.ticks_ms(), state["last_cmd_ms"]) > 500):
+                vehicle_stop()
+            else:
+                vehicle_signal(state["signal"])
         jpg = camlib.jpeg_bytes(img, state["jpeg_q"])
 
         hdr = {"v": nvproto.PROTO_VERSION, "seq": seq, "ms": t_cap,
                "w": img.width(), "h": img.height(), "tof_mm": tof_mm,
                "det": dets, "mode": state["mode"], "vehicle": state["vehicle"],
-               "drive": state["last_drive"], "fps": round(fps, 1), "q": state["jpeg_q"],
+               "drive": state["last_drive"], "signal": state["signal"],
+               "steer": steer_info, "fps": round(fps, 1), "q": state["jpeg_q"],
                "led": 1 if led_on else 0, "illum": state["illum"] if illum.available() else "none",
                "detector": detector_name, "pipeline": pipeline,
                "detector_view": state["detector_view"],
@@ -281,6 +375,8 @@ def main():
                 "illum_pin": ILLUM_PIN if illum.available() else None,
                 "detector": detector_info}
     tof = camlib.open_tof()
+    vehicle_open()
+    vehicle_signal(approach_control.STOP, force=True)
     ip = wifi_up()
     led.set(True)
 
