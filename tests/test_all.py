@@ -253,6 +253,46 @@ def test_board_stream_server_under_shim(tmp_path):
     assert "Traceback" not in out, out
 
 
+def test_board_loop_runs_without_viewer_and_survives_reconnect():
+    """Edge mode: frames are processed before any viewer connects, and a
+    viewer leaving in auto mode does not stop or restart the loop."""
+    port = free_port()
+    proc = subprocess.Popen([PY, os.path.join(ROOT, "tests", "run_board_script.py"),
+                             os.path.join(ROOT, "nicla", "stream_server.py"), str(port)],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        time.sleep(1.5)                      # board loop alone, nobody watching
+        sock = None
+        for _ in range(100):
+            try:
+                sock = nvlink.connect("127.0.0.1", port, timeout=2)
+                break
+            except OSError:
+                time.sleep(0.1)
+        assert sock is not None
+        first, _ = nvlink.read_message(sock)
+        assert first["seq"] > 3              # frames were processed before we connected
+        assert first["mode"] == "auto" and first["steer"] is not None
+        assert "cam" in first
+        sock.close()
+        time.sleep(0.5)
+        sock = None
+        for _ in range(100):
+            try:
+                sock = nvlink.connect("127.0.0.1", port, timeout=2)
+                break
+            except OSError:
+                time.sleep(0.1)
+        assert sock is not None
+        again, _ = nvlink.read_message(sock)
+        assert again["seq"] > first["seq"] and again["mode"] == "auto"
+        sock.close()
+    finally:
+        proc.kill()
+        out = proc.communicate()[0]
+    assert "Traceback" not in out, out
+
+
 @pytest.mark.parametrize("script,prefix,ncols", [("tof_logger.py", "T", 2), ("exposure_test.py", "E", 5)])
 def test_board_loggers_match_capture(script, prefix, ncols):
     proc = subprocess.Popen([PY, os.path.join(ROOT, "tests", "run_board_script.py"), os.path.join(ROOT, "nicla", script)],

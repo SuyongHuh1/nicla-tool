@@ -1,18 +1,22 @@
-# stream_server.py - Wi-Fi camera stream + detection results + command channel.
+# stream_server.py - camera -> detection -> vehicle signals, plus an optional
+# Wi-Fi viewer stream and command channel.
 #
-# The laptop runs laptop/viewer.py, which connects to TCP port 5005, shows the
-# video with detection overlays, records, and sends keyboard commands back.
-# Protocol: see nicla/nvproto.py and docs/protocol.md.
+# The camera/detection/vehicle loop always runs, with or without a laptop
+# (edge mode).  It starts in BOOT_MODE ("auto" by default).  When
+# laptop/viewer.py connects to TCP port 5005 it also gets the video with
+# detection overlays and can send keyboard commands; when it leaves, the loop
+# keeps going.  Protocol: see nicla/nvproto.py and docs/protocol.md.
 #
 # Files that must be on the board drive: main.py (this file), camlib.py,
-# nvproto.py, tinyml_roi.py, approach_control.py, detection_config.py, labels.txt and wifi_config.py.
+# nvproto.py, tinyml_roi.py, approach_control.py, detection_config.py,
+# labels.txt and (optional, for the viewer) wifi_config.py.
 #
 # In auto mode the phase-1 colour detector remains available until a FOMO
 # model is installed.  With a model, FOMO finds stool/urine centres and the
 # class-specific ROI refiner estimates the area the roller should cover.
 #
 # Vehicle link: one ASCII digit + "\n" per signal over UART
-#   0 stop  1 left  2 right  3 forward  4 backward
+#   0 stop  1 left  2 right  3 forward  4 backward  5 arrived (auto only)
 # In "auto" mode approach_control.py chooses the signal from the detections.
 # In "manual" mode the viewer's WASD drive commands are mapped to the same
 # signals.  With VEHICLE_UART_ID = None nothing is sent; the signal is only
@@ -33,7 +37,8 @@ import approach_control
 try:
     import wifi_config as cfg
 except ImportError:
-    raise SystemExit("wifi_config.py missing: copy wifi_config_example.py to the board as wifi_config.py")
+    cfg = None          # no viewer: edge mode only
+    print("# wifi_config.py missing: running without the viewer stream")
 
 # ---------------------------------------------------------------- settings
 PORT = 5005
@@ -48,14 +53,22 @@ ILLUM_SETTLE = 1            # frames discarded after switching (sensor pipeline 
 LOCK_WITH_ILLUM = True      # set exposure with the LED on, so lit frames don't saturate
 FLICKER_SAFE = True         # exposure = whole number of 8.33 ms mains-flicker periods
 MAINS_HZ = 60
-# Vehicle UART.  Confirm the UART id / pins on your firmware's Nicla Vision
-# pinout before enabling.  Header pins are 3.3 V: use a level shifter for a 5 V
-# Arduino.
-VEHICLE_UART_ID = None      # e.g. 1; None = record only, nothing sent
-VEHICLE_BAUD = 115200
+# Vehicle UART.  On Nicla Vision with OpenMV firmware this is UART(4) on PB8/PB9
+# (J2 pins 1/2, the pins Arduino's pinout labels as I2C SCL/SDA).  Check which
+# of the two is TX on your firmware's pinout.  The ToF sensor uses the internal
+# I2C(2), so there is no conflict.  Header pins are 3.3 V.
+VEHICLE_UART_ID = 4         # None = record only, nothing sent
+VEHICLE_BAUD = 9600         # the UNO reads it with SoftwareSerial (unreliable above ~19200)
 SIGNAL_RESEND_MS = 100      # repeat the current signal so a vehicle-side
                             # watchdog (stop after ~0.5 s silence) stays fed
 AUTO_PIPELINES = ("fomo_roi", "fomo_only")   # auto refuses the colour demo
+# Signals are sent from the same loop that streams JPEG over Wi-Fi, so a slow
+# send delays the next signal (the vehicle stops after 0.5 s of silence).
+# Smaller frames in auto mode keep that loop short, and a viewer whose send
+# stalls longer than VIEWER_SEND_TIMEOUT_S is dropped (driving continues).
+AUTO_JPEG_Q_MAX = 30
+VIEWER_SEND_TIMEOUT_S = 0.3
+BOOT_MODE = "auto"          # mode at power-on; "manual" waits for the viewer
 MODES = ("manual", "assist", "auto")
 ILLUM_MODES = ("off", "on", "alt")
 DETECTOR_VIEWS = ("fomo", "color_demo")
@@ -65,7 +78,7 @@ SETTABLE = ("jpeg_q", "tof_every", "blobs", "illum", "settle",
 
 led = camlib.Led("LED_BLUE")
 state = {
-    "mode": "manual",
+    "mode": BOOT_MODE,
     "vehicle": "not_connected",
     "last_drive": None,      # (left, right) in percent, last command received
     "last_cmd_ms": None,
@@ -81,33 +94,106 @@ state = {
 }
 
 
-def wifi_up():
-    mode = getattr(cfg, "WIFI_MODE", "sta")
-    if mode == "ap":
-        wlan = network.WLAN(network.AP_IF)
-        # OpenMV 4.3.x used ``essid/password`` while newer MicroPython WLAN
-        # builds use ``ssid/key``.  Nicla boards in the field can have either
-        # firmware, so keep both spellings instead of forcing a firmware flash.
+class Network:
+    """Wi-Fi + viewer socket that never blocks the control loop.
+
+    STA mode connects in the background; the server socket is opened once the
+    link is up.  Any failure only disables the viewer, never the vehicle loop.
+    """
+
+    def __init__(self):
+        self.wlan = None
+        self.srv = None
+        self.poller = None
+        self.ip = None
+        self.enabled = cfg is not None
+
+    def start(self):
+        if not self.enabled:
+            return
         try:
-            wlan.config(ssid=cfg.AP_SSID, key=cfg.AP_PASS)
-        except (TypeError, ValueError):
-            wlan.config(essid=cfg.AP_SSID, password=cfg.AP_PASS)
-        wlan.active(True)
-    else:
-        wlan = network.WLAN(network.STA_IF)
-        wlan.active(True)
-        wlan.connect(cfg.WIFI_SSID, cfg.WIFI_PASS)
-        t0 = time.ticks_ms()
-        while not wlan.isconnected():
-            led.toggle()
-            time.sleep_ms(250)
-            if time.ticks_diff(time.ticks_ms(), t0) > 30000:
-                raise SystemExit("Wi-Fi connect timeout (2.4 GHz WPA2-PSK only)")
-    try:
-        ip = wlan.ipconfig("addr4")[0]
-    except Exception:
-        ip = wlan.ifconfig()[0]
-    return ip
+            if getattr(cfg, "WIFI_MODE", "sta") == "ap":
+                self.wlan = network.WLAN(network.AP_IF)
+                # OpenMV 4.3.x used ``essid/password`` while newer MicroPython
+                # WLAN builds use ``ssid/key``; keep both spellings.
+                try:
+                    self.wlan.config(ssid=cfg.AP_SSID, key=cfg.AP_PASS)
+                except (TypeError, ValueError):
+                    self.wlan.config(essid=cfg.AP_SSID, password=cfg.AP_PASS)
+                self.wlan.active(True)
+            else:
+                self.wlan = network.WLAN(network.STA_IF)
+                self.wlan.active(True)
+                self.wlan.connect(cfg.WIFI_SSID, cfg.WIFI_PASS)
+        except Exception as e:
+            print("# Wi-Fi unavailable, edge mode only:", e)
+            self.enabled = False
+
+    def _open_server(self):
+        try:
+            self.ip = self.wlan.ipconfig("addr4")[0]
+        except Exception:
+            self.ip = self.wlan.ifconfig()[0]
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(socket.getaddrinfo("0.0.0.0", PORT)[0][-1])
+        srv.listen(1)
+        self.srv = srv
+        self.poller = select.poll()
+        self.poller.register(srv, select.POLLIN)
+        print("# viewer server ready: %s:%d" % (self.ip, PORT))
+
+    def accept(self):
+        """Return a new viewer socket or None, without waiting."""
+        if not self.enabled:
+            return None
+        try:
+            if self.srv is None:
+                if not self.wlan.isconnected():
+                    return None
+                self._open_server()
+            if not self.poller.poll(0):
+                return None
+            client, addr = self.srv.accept()
+            client.settimeout(VIEWER_SEND_TIMEOUT_S)
+            print("# viewer", addr)
+            return client
+        except Exception as e:
+            print("# viewer server error:", e)
+            return None
+
+
+class Viewer:
+    """One connected laptop viewer."""
+
+    def __init__(self, sock):
+        self.sock = sock
+        self.reader = nvproto.LineReader()
+        self.frames = 0
+        self.poller = select.poll()
+        self.poller.register(sock, select.POLLIN)
+
+    def commands(self):
+        out = []
+        for ev in self.poller.poll(0):
+            if ev[1] & (select.POLLHUP | select.POLLERR):
+                raise OSError("viewer hung up")
+            data = self.sock.recv(512)
+            if not data:
+                raise OSError("viewer closed")
+            out.extend(self.reader.feed(data))
+        return out
+
+    def send(self, hdr, jpg):
+        self.sock.sendall(nvproto.pack_prefix(hdr, len(jpg)))
+        self.sock.sendall(jpg)
+        self.frames += 1
+
+    def close(self):
+        try:
+            self.sock.close()
+        except Exception:
+            pass
 
 
 # ------------------------------------------------------------ vehicle link
@@ -274,28 +360,29 @@ def capture(cam, illum, seq):
     return cam.snapshot(), illum.on
 
 
-def serve(client, cam, tof, cam_info, illum, detector, color_detector,
-          temporal_filter):
-    client.settimeout(3.0)
-    poller = select.poll()
-    poller.register(client, select.POLLIN)
-    reader = nvproto.LineReader()
+def run(cam, tof, cam_info, illum, detector, color_detector, temporal_filter, net):
+    viewer = None
     seq = 0
     tof_mm = None
     fps = 0.0
     t_prev = time.ticks_ms()
     detection_signature = None
     while True:
+        if viewer is None:
+            sock = net.accept()
+            if sock is not None:
+                viewer = Viewer(sock)
+
         replies = {}
-        for ev in poller.poll(0):
-            flags = ev[1]
-            if flags & (select.POLLHUP | select.POLLERR):
-                raise OSError("client hung up")
-            data = client.recv(512)
-            if not data:
-                raise OSError("client closed")
-            for cmd in reader.feed(data):
-                handle(cmd, replies)
+        if viewer is not None:
+            try:
+                for cmd in viewer.commands():
+                    try:
+                        handle(cmd, replies)
+                    except Exception as e:      # a bad command must not stop the loop
+                        replies["err"] = "bad command: %s" % e
+            except OSError as e:
+                viewer = drop_viewer(viewer, illum, e)
 
         img, led_on = capture(cam, illum, seq)
         t_cap = time.ticks_ms()
@@ -317,27 +404,32 @@ def serve(client, cam, tof, cam_info, illum, detector, color_detector,
                 vehicle_stop()
             else:
                 vehicle_signal(state["signal"])
-        jpg = camlib.jpeg_bytes(img, state["jpeg_q"])
 
-        hdr = {"v": nvproto.PROTO_VERSION, "seq": seq, "ms": t_cap,
-               "w": img.width(), "h": img.height(), "tof_mm": tof_mm,
-               "det": dets, "mode": state["mode"], "vehicle": state["vehicle"],
-               "drive": state["last_drive"], "signal": state["signal"],
-               "steer": steer_info, "fps": round(fps, 1), "q": state["jpeg_q"],
-               "led": 1 if led_on else 0, "illum": state["illum"] if illum.available() else "none",
-               "detector": detector_name, "pipeline": pipeline,
-               "detector_view": state["detector_view"],
-               "roi_refine": bool(state["roi_refine"]),
-               "roi_refine_active": pipeline == "fomo_roi",
-               "temporal": bool(state["temporal"]),
-               "temporal_window": temporal_filter.window,
-               "temporal_min_hits": temporal_filter.min_hits}
-        if seq % 30 == 0:
-            hdr["cam"] = cam_info
-            hdr["mem"] = gc.mem_free()
-        hdr.update(replies)
-        client.sendall(nvproto.pack_prefix(hdr, len(jpg)))
-        client.sendall(jpg)
+        if viewer is not None:      # JPEG only when someone is watching
+            q = state["jpeg_q"]
+            if state["mode"] == "auto":
+                q = min(q, AUTO_JPEG_Q_MAX)
+            hdr = {"v": nvproto.PROTO_VERSION, "seq": seq, "ms": t_cap,
+                   "w": img.width(), "h": img.height(), "tof_mm": tof_mm,
+                   "det": dets, "mode": state["mode"], "vehicle": state["vehicle"],
+                   "drive": state["last_drive"], "signal": state["signal"],
+                   "steer": steer_info, "fps": round(fps, 1), "q": q,
+                   "led": 1 if led_on else 0, "illum": state["illum"] if illum.available() else "none",
+                   "detector": detector_name, "pipeline": pipeline,
+                   "detector_view": state["detector_view"],
+                   "roi_refine": bool(state["roi_refine"]),
+                   "roi_refine_active": pipeline == "fomo_roi",
+                   "temporal": bool(state["temporal"]),
+                   "temporal_window": temporal_filter.window,
+                   "temporal_min_hits": temporal_filter.min_hits}
+            if seq % 30 == 0 or viewer.frames == 0:    # new viewers get it at once
+                hdr["cam"] = cam_info
+                hdr["mem"] = gc.mem_free()
+            hdr.update(replies)
+            try:
+                viewer.send(hdr, camlib.jpeg_bytes(img, q))
+            except OSError as e:    # stalled or gone: drop the viewer, keep driving
+                viewer = drop_viewer(viewer, illum, e)
 
         seq += 1
         now = time.ticks_ms()
@@ -348,6 +440,18 @@ def serve(client, cam, tof, cam_info, illum, detector, color_detector,
         if seq % 10 == 0:
             led.toggle()
             gc.collect()
+
+
+def drop_viewer(viewer, illum, reason):
+    """Viewer left.  Auto keeps running; manual driving stops (no operator)."""
+    print("# viewer gone:", reason)
+    viewer.close()
+    if state["mode"] != "auto":
+        vehicle_stop()
+    if state["illum"] != ILLUM_MODE:
+        state["illum"] = ILLUM_MODE
+        illum.set(False)
+    return None
 
 
 def main():
@@ -377,31 +481,15 @@ def main():
     tof = camlib.open_tof()
     vehicle_open()
     vehicle_signal(approach_control.STOP, force=True)
-    ip = wifi_up()
+    net = Network()
+    net.start()
     led.set(True)
-
-    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    srv.bind(socket.getaddrinfo("0.0.0.0", PORT)[0][-1])
-    srv.listen(1)
-    while True:
-        print("# stream_server ready: %s:%d  camera=%s" % (ip, PORT, cam_info))
-        client, addr = srv.accept()
-        print("# client", addr)
-        try:
-            serve(client, cam, tof, cam_info, illum, detector,
-                  color_detector, temporal_filter)
-        except OSError as e:
-            print("# client gone:", e)
-        except Exception as e:          # keep the server alive on unexpected bugs
-            print("# error:", e)
-        finally:
-            vehicle_stop()        # safety: never keep driving without a viewer
-            illum.set(False)
-            try:
-                client.close()
-            except Exception:
-                pass
+    print("# running: mode=%s camera=%s" % (state["mode"], cam_info))
+    try:
+        run(cam, tof, cam_info, illum, detector, color_detector, temporal_filter, net)
+    finally:
+        vehicle_stop()            # crash or Ctrl-C: leave the vehicle stopped
+        illum.set(False)
 
 
 main()

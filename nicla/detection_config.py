@@ -56,7 +56,7 @@ BBOX_PADDING_PX = 8
 
 # Auto-approach controller (approach_control.py).  Empty = its DEFAULTS.
 # Override only what you tune on the real vehicle; pixel values are for QVGA.
-# Signals: 0 stop, 1 left, 2 right, 3 forward, 4 backward.
+# Signals: 0 stop, 1 left, 2 right, 3 forward, 4 backward, 5 arrived.
 APPROACH_CONTROL = {
     # "target_y_from_bottom": 40,   # target point = (w/2, h - this)
     # "acquire_frames": 3,          # frames before locking onto an object
@@ -65,6 +65,7 @@ APPROACH_CONTROL = {
     # "x_enter_near": 18, "x_enter_far": 40, "x_exit_ratio": 0.5,
     # "y_enter": 16, "y_exit": 8,
     # "confirm_frames": 2, "min_hold_ms": 200,
+    # "arrive_frames": 3,           # frames inside tolerance before sending 5
 }
 
 # Phase-1 fallback detector, used only in auto/color_demo mode.

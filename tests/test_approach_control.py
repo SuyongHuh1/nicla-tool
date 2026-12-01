@@ -48,10 +48,34 @@ def test_backward_when_overshot():
     assert sig[-1] == ac.BACKWARD
 
 
-def test_stops_at_target():
+def test_arrives_at_target():
     c = ac.ApproachController()
-    sig, _ = run(c, [[det(162, 198)]] * 6)
-    assert sig[-1] == ac.STOP and c.phase == "track"
+    sig, _ = run(c, [[det(162, 198)]] * 8)
+    assert sig[-1] == ac.ARRIVED and c.phase == "track"
+    # locks on the 3rd frame, then needs 3 settled frames (the lock frame counts)
+    assert sig[:4] == [ac.STOP] * 4 and sig.index(ac.ARRIVED) == 4
+
+
+def test_arrival_needs_consecutive_settled_frames():
+    c = ac.ApproachController()
+    frames = [[det(162, 198)]] * 4 + [[det(162, 150)]] + [[det(162, 198)]] * 2
+    sig, _ = run(c, frames)
+    assert ac.ARRIVED not in sig
+
+
+def test_lost_object_sends_zero_not_arrived():
+    c = ac.ApproachController()
+    sig, t = run(c, [[det(162, 198)]] * 8)
+    assert sig[-1] == ac.ARRIVED
+    sig2, _ = run(c, [[]] * 15, t)
+    assert sig2[-1] == ac.STOP and c.phase in ("lost", "search")
+
+
+def test_single_dropped_frame_keeps_arrived():
+    c = ac.ApproachController()
+    sig, t = run(c, [[det(162, 198)]] * 8)
+    sig2, _ = run(c, [[]] + [[det(162, 198)]] * 2, t)
+    assert sig2 == [ac.ARRIVED] * 3
 
 
 def test_single_noisy_frame_does_not_flip_signal():
@@ -121,7 +145,7 @@ def test_closed_loop_reaches_target():
         y += {ac.FORWARD: 3, ac.BACKWARD: -3}.get(s, 0)
         t += DT
     assert abs(x - c.target[0]) < 25 and abs(y - c.target[1]) < 20
-    assert c.signal == ac.STOP
+    assert c.output == ac.ARRIVED
 
 
 def test_drive_mapping_for_manual_mode():
