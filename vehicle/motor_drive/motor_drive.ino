@@ -2,7 +2,7 @@
  * 반려견 배설물 수거 로봇 - 차량(이동부) 아두이노
  *
  * Nicla Vision(nicla/stream_server.py)이 UART로 보내는 신호를 받아 움직인다.
- *   형식: ASCII 숫자 1개 + "\n", 115200bps, 100ms마다 반복 (바뀌면 즉시)
+ *   형식: ASCII 숫자 1개 + "\n", 9600bps, 100ms마다 반복 (바뀌면 즉시)
  *   0 정지   1 왼쪽   2 오른쪽   3 전진   4 후진   5 도착
  *
  * 5(도착)는 비전이 고정한 대상이 목표점 허용 범위 안에 3프레임 연속 있을 때만 보낸다.
@@ -18,13 +18,25 @@
  */
 
 // ================= 1. 비전 연결 =================
-// UNO: Nicla TX → 아두이노 0번(RX), GND 공통. 아두이노 TX(1번)는 Nicla에 연결하지 말 것.
-//      Nicla 핀은 3.3V라서 레벨 시프터 권장. 업로드할 때는 0번 선을 잠깐 뺄 것.
-// Mega처럼 시리얼 포트가 여러 개인 보드는 Serial1로 바꾸면 USB(로그)와 분리된다.
-#define VISION_PORT Serial
-const long VISION_BAUD = 115200;   // stream_server.py의 VEHICLE_BAUD와 같게
+// UNO: Nicla TX → 아두이노 2번(SoftwareSerial RX), GND 공통.
+//      0·1번(하드웨어 Serial)은 USB 로그·업로드 전용으로 비워 둔다 → 업로드할 때 선을 뺄 필요 없음.
+//      3번은 SoftwareSerial의 TX로 잡히므로 다른 용도로 쓰지 말 것 (Nicla에 연결하지 않음).
+//      Nicla 3.3V 출력은 UNO 입력 HIGH 기준(약 3.0V)을 넘어 보통 바로 읽힌다. 불안정하면 레벨 시프터.
+// SoftwareSerial은 UNO에서 115200이 불안정해서 9600을 쓴다. 신호가 100ms에 2바이트라 충분하다.
+// Mega처럼 하드웨어 시리얼이 여러 개인 보드는 USE_SOFT_SERIAL 0 + VISION_PORT Serial1.
+#define USE_SOFT_SERIAL 1
+const long VISION_BAUD = 9600;     // stream_server.py의 VEHICLE_BAUD와 같게
+#if USE_SOFT_SERIAL
+#include <SoftwareSerial.h>
+const int VISION_RX_PIN = 2, VISION_TX_PIN = 3;
+SoftwareSerial visionSerial(VISION_RX_PIN, VISION_TX_PIN);
+#define VISION_PORT visionSerial
+#else
+#define VISION_PORT Serial1
+#endif
 
-// 1 = 시리얼 모니터 테스트: 마지막으로 입력한 숫자를 비전이 100ms마다 계속 보내는 것처럼 처리
+// 1 = 시리얼 모니터 테스트: 비전 대신 USB 시리얼 모니터(115200)에 숫자를 입력한다.
+//     마지막으로 입력한 숫자를 비전이 100ms마다 계속 보내는 것처럼 처리
 #define SERIAL_TEST 0
 
 // 0 = 롤러 수거 끄기. 신호대로 움직이기만 한다 (수동 주행·접근 테스트용)
@@ -145,6 +157,10 @@ bool readVision(uint8_t &out) {
     if (c >= '0' && c <= '5') { out = (uint8_t)(c - '0'); got = true; }
   }
 #if SERIAL_TEST
+  while (Serial.available()) {                 // 시리얼 모니터 입력
+    int c = Serial.read();
+    if (c >= '0' && c <= '5') { out = (uint8_t)(c - '0'); got = true; }
+  }
   static uint8_t held = SIG_STOP;
   static unsigned long lastRepeat = 0;
   if (got) held = out;
@@ -164,7 +180,7 @@ void setup() {
   drive(0, 0);
   roller(false);
 
-  Serial.begin(115200);              // 로그 (UNO에선 비전 수신과 같은 포트)
+  Serial.begin(115200);              // USB 로그 (비전 수신과 분리됨)
   VISION_PORT.begin(VISION_BAUD);
   Serial.println(F("vehicle ready"));
   sigSince = millis();

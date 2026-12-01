@@ -21,7 +21,8 @@ int HarnessSerial::read() {
   g_rx_tail = (g_rx_tail + 1) % 256;
   return c;
 }
-HarnessSerial Serial;
+UsbSerial Serial;
+HarnessSerial Serial1;
 
 #include "../../vehicle/motor_drive/motor_drive.ino"
 

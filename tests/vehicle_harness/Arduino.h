@@ -16,6 +16,7 @@ void pinMode(int pin, int mode);
 void digitalWrite(int pin, int value);
 void analogWrite(int pin, int value);
 
+// Bytes fed by the test arrive on the vision port (SoftwareSerial / Serial1).
 struct HarnessSerial {
   void begin(long) {}
   int available();
@@ -25,4 +26,15 @@ struct HarnessSerial {
   void println(const char*) {}
   void println(int) {}
 };
-extern HarnessSerial Serial;
+// USB serial: log output only, never receives in tests.
+struct UsbSerial {
+  void begin(long) {}
+  int available() { return 0; }
+  int read() { return -1; }
+  void print(const char*) {}
+  void print(int) {}
+  void println(const char*) {}
+  void println(int) {}
+};
+extern UsbSerial Serial;
+extern HarnessSerial Serial1;
