@@ -54,6 +54,19 @@ URINE_MIN_PIXELS = 80
 # box that cuts off the object edge.
 BBOX_PADDING_PX = 8
 
+# Auto-approach controller (approach_control.py).  Empty = its DEFAULTS.
+# Override only what you tune on the real vehicle; pixel values are for QVGA.
+# Signals: 0 stop, 1 left, 2 right, 3 forward, 4 backward.
+APPROACH_CONTROL = {
+    # "target_y_from_bottom": 40,   # target point = (w/2, h - this)
+    # "acquire_frames": 3,          # frames before locking onto an object
+    # "coast_ms": 300,              # keep last signal through short drop-outs
+    # "lock_timeout_ms": 1500,      # then stop; release lock after this
+    # "x_enter_near": 18, "x_enter_far": 40, "x_exit_ratio": 0.5,
+    # "y_enter": 16, "y_exit": 8,
+    # "confirm_frames": 2, "min_hold_ms": 200,
+}
+
 # Phase-1 fallback detector, used only in auto/color_demo mode.
 DEMO_LAB_THRESHOLDS = STOOL_LAB_THRESHOLDS
 DEMO_MIN_PIXELS = STOOL_MIN_PIXELS

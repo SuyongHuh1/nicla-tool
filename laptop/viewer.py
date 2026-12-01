@@ -227,7 +227,25 @@ def draw_overlay(img, hdr, scale=1.0):
         ty = max(y - 4, th + 4)
         cv2.rectangle(img, (x, ty - th - 4), (x + tw + 6, ty + 2), color, -1)
         cv2.putText(img, txt, (x + 3, ty - 1), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 0), 1, cv2.LINE_AA)
+    draw_steer(img, hdr.get("steer"), scale)
     return img
+
+
+def draw_steer(img, st, scale=1.0):
+    """Auto mode: target point, tolerance box, locked centre and signal."""
+    import cv2
+    if not st or "target" not in st:
+        return
+    tx, ty = int(st["target"][0] * scale), int(st["target"][1] * scale)
+    xt, yt = int(st.get("x_tol", 0) * scale), int(st.get("y_tol", 0) * scale)
+    cv2.rectangle(img, (tx - xt, ty - yt), (tx + xt, ty + yt), (0, 255, 255), 1)
+    cv2.drawMarker(img, (tx, ty), (0, 255, 255), cv2.MARKER_CROSS, 14, 1)
+    if "lock" in st:
+        lx, ly = int(st["lock"][0] * scale), int(st["lock"][1] * scale)
+        cv2.circle(img, (lx, ly), 7, (0, 0, 255), 2)
+        cv2.line(img, (lx, ly), (tx, ty), (0, 0, 255), 1, cv2.LINE_AA)
+    txt = "%d %s | %s | %s" % (st.get("sig", 0), st.get("name", "?"), st.get("phase", "?"), st.get("reason", ""))
+    cv2.putText(img, txt, (8, img.shape[0] - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 1, cv2.LINE_AA)
 
 
 def draw_hud(img, lines, origin=(8, 18)):
