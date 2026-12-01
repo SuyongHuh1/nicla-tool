@@ -23,6 +23,7 @@ Arduino Nicla Vision에서 FOMO로 분변 중심을 찾고, ROI의 LAB 색상 �
 |---|---|
 | `nicla/` | 보드용 MicroPython (OpenMV 펌웨어). 신·구 카메라 API 모두 지원 |
 | `laptop/` | 노트북용 Python: 측정 기록, 분석, 캘리브레이션, 뷰어, 보드 시뮬레이터 |
+| `vehicle/` | 차량 아두이노: Nicla 신호(0~4)로 접근하고 롤러로 수거하는 [모터 제어](vehicle/README.md) |
 | `tests/` | 보드 모듈을 흉내 내 보드 스크립트까지 PC에서 검증하는 테스트 |
 | `docs/` | [1단계 실험 절차](docs/phase1.md), [준비물](docs/parts.md), [인식 구조](docs/architecture.md), [통신 규약](docs/protocol.md) |
 | `datasets/` | FOMO 데이터와 필요 시 ROI 세그멘테이션 데이터를 준비하는 작업 공간 |
