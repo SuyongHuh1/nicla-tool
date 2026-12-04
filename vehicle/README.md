@@ -33,14 +33,14 @@ UNO 핀 배정 (회로도 기준)
   `ROLLER_DIR_LEVEL = HIGH`이고, 롤러가 안 돌거나 반대로 돌면 이 두 값만 바꾼다. Ext 모드가 PWM 대신 0~5 V 전압을 받는다면 D3에 RC 필터가 필요하다.
 - 모터 전원과 보드(UNO·Nicla) 전원은 분리하고 GND만 공통으로 연결한다. 모터 출발 전류로 보드가 리셋되는 걸 막는다.
 
-Nicla 쪽은 `nicla/stream_server.py`의 `VEHICLE_UART_ID = 4`로 신호를 보낸다.
+Nicla 쪽은 보드의 `main.py`(= `nicla/edge_main.py`)가 UART4로 신호를 보낸다.
 TX는 **PB9**(Arduino 핀맵에서 I2C SDA로 표시된 핀)다. OpenMV 5.0.1에서 송신하면서 두 핀을 측정해 확인했다
 (PB8 = SCL 핀은 RX라서 연결하지 않는다).
 Nicla는 노트북 없이도 동작한다: 전원을 켜면 `auto` 모드로 시작해 신호를 계속 보낸다.
 노트북 뷰어는 화면 확인·수동 조작·비상정지(스페이스)용이고, 없어도 된다.
 노트북이 없으면 비상정지 수단이 없으므로 차량 전원 스위치를 손 닿는 곳에 둔다.
 
-## 신호 (stream_server.py와 동일)
+## 신호 (edge_main.py · stream_server.py 공통)
 
 ASCII 숫자 1개 + `\n`, 9600 bps, 100 ms마다 반복 (바뀌면 즉시).
 
@@ -93,15 +93,18 @@ IDLE ──(1~5 수신)──> APPROACH ──(5가 0.3초 이상)──> 수거
 
 ### Nicla 보드에 있어야 하는 파일
 
-`main.py`(= `nicla/stream_server.py`), `camlib.py`, `nvproto.py`, `tinyml_roi.py`, `approach_control.py`,
-`detection_config.py`, `labels.txt`, `fomo_stool_v1.tflite`. `wifi_config.py`는 없어도 된다(없으면 뷰어 없이 주행만 한다).
-전원이 들어오면 `main.py`가 바로 `auto`로 시작한다. **파란 LED가 1초 남짓 간격으로 깜빡이면 동작 중**이다.
+`main.py`(= `nicla/edge_main.py`), `camlib.py`, `tinyml_roi.py`, `approach_control.py`,
+`detection_config.py`, `labels.txt`, `fomo_stool_v1.tflite`.
+`edge_main.py`는 카메라 → 탐지 → 신호 → UART만 하는 주행 전용 프로그램이다. Wi-Fi 뷰어·수동 조작·조명 실험이
+필요하면 대신 `stream_server.py`를 `main.py`로 올린다(그때는 `nvproto.py`, 뷰어용 `wifi_config.py`도 필요).
+전원이 들어오면 몇 초간 초록 LED(부트로더)가 깜빡인 뒤 `main.py`가 시작한다.
+**파란 LED가 1초 남짓 간격으로 깜빡이면 동작 중**이다. 파란색 대신 **빨간색**이 깜빡이면 FOMO 모델을 못 불러온 것이라 정지 신호만 보낸다.
 OpenMV IDE나 노트북 USB 도구를 실행하면 `main.py`가 멈추므로, 다 쓴 뒤에는 리셋 버튼을 누르거나 전원을 다시 넣는다.
 
 `detection_config.REQUIRE_COLOR_CONFIRM = True`가 기본이다. FOMO만으로는 걸레받이 그림자·어두운 구석을
 신뢰도 0.9로 잡아서(실측: 배변 없는 화면에서 프레임마다 8~9개) auto가 그쪽으로 계속 돈다.
 그래서 FOMO 위치 주변에서 갈색(LAB) 영역이 함께 찾아질 때만 배변으로 센다.
-뷰어에서 ROI 보정(O 키)을 끄면 auto는 주행하지 않고 정지를 보낸다.
+`edge_main.py`는 이 색 확인을 항상 켠다. `stream_server.py`에서 뷰어로 ROI 보정(O 키)을 끄면 auto는 주행하지 않고 정지를 보낸다.
 
 ### 배선·전원
 

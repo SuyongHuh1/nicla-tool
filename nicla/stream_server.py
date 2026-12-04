@@ -11,6 +11,10 @@
 # nvproto.py, tinyml_roi.py, approach_control.py, detection_config.py,
 # labels.txt and (optional, for the viewer) wifi_config.py.
 #
+# For the robot without a laptop, edge_main.py is the smaller main.py: the same
+# detection -> signal -> UART loop without the viewer, manual driving and
+# illumination experiments.
+#
 # In auto mode the phase-1 colour detector remains available until a FOMO
 # model is installed.  With a model, FOMO finds stool/urine centres and the
 # class-specific ROI refiner estimates the area the roller should cover.
