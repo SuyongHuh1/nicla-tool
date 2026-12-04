@@ -18,9 +18,10 @@
  */
 
 // ================= 1. 비전 연결 =================
-// UNO: Nicla TX → 아두이노 2번(SoftwareSerial RX), GND 공통.
+// UNO: Nicla TX → 아두이노 A0(SoftwareSerial RX), GND 공통.
+//      D2~D10, D12는 모터·롤러가 쓰므로 회로에서 비어 있는 A0을 쓴다.
 //      0·1번(하드웨어 Serial)은 USB 로그·업로드 전용으로 비워 둔다 → 업로드할 때 선을 뺄 필요 없음.
-//      3번은 SoftwareSerial의 TX로 잡히므로 다른 용도로 쓰지 말 것 (Nicla에 연결하지 않음).
+//      A1은 SoftwareSerial의 TX로 잡히므로 다른 용도로 쓰지 말 것 (Nicla에 연결하지 않음).
 //      Nicla 3.3V 출력은 UNO 입력 HIGH 기준(약 3.0V)을 넘어 보통 바로 읽힌다. 불안정하면 레벨 시프터.
 // SoftwareSerial은 UNO에서 115200이 불안정해서 9600을 쓴다. 신호가 100ms에 2바이트라 충분하다.
 // Mega처럼 하드웨어 시리얼이 여러 개인 보드는 USE_SOFT_SERIAL 0 + VISION_PORT Serial1.
@@ -28,7 +29,7 @@
 const long VISION_BAUD = 9600;     // stream_server.py의 VEHICLE_BAUD와 같게
 #if USE_SOFT_SERIAL
 #include <SoftwareSerial.h>
-const int VISION_RX_PIN = 2, VISION_TX_PIN = 3;
+const int VISION_RX_PIN = A0, VISION_TX_PIN = A1;
 SoftwareSerial visionSerial(VISION_RX_PIN, VISION_TX_PIN);
 #define VISION_PORT visionSerial
 #else
@@ -45,10 +46,22 @@ SoftwareSerial visionSerial(VISION_RX_PIN, VISION_TX_PIN);
 enum : uint8_t { SIG_STOP = 0, SIG_LEFT = 1, SIG_RIGHT = 2, SIG_FORWARD = 3, SIG_BACK = 4, SIG_ARRIVED = 5 };
 const char* const SIG_NAME[] = {"stop", "left", "right", "forward", "backward", "arrived"};
 
-// ================= 2. 핀 =================
-const int ENA = 5, IN1 = 7, IN2 = 8, ENB = 6, IN3 = 9, IN4 = 10;
-const int pins[] = {ENA, IN1, IN2, ENB, IN3, IN4};
-const int ROLLER_PIN = 12;     // HIGH = 롤러 가동 (릴레이/MOSFET, 또는 롤러부 아두이노 입력핀으로)
+// ================= 2. 핀 (회로도 기준) =================
+// 바퀴: TB6612FNG (A = 왼쪽, B = 오른쪽)
+const int ENA = 5, IN1 = 7, IN2 = 8;    // PWMA, AIN1, AIN2
+const int ENB = 6, IN3 = 9, IN4 = 10;   // PWMB, BIN1, BIN2
+const int STBY_PIN = 12;                // TB6612 STBY: HIGH여야 바퀴가 돈다
+const int pins[] = {ENA, IN1, IN2, ENB, IN3, IN4, STBY_PIN};
+
+// 롤러: BLC-20R4 (Ext 모드) + PGM36
+const int ROLLER_PWM   = 3;   // 속도. D3–GND 10kΩ 풀다운 → 리셋 중에도 0
+const int ROLLER_DIR   = 4;   // J3 DIR
+const int ROLLER_BRAKE = 2;   // J4 Brk
+// 1N4148(띠가 아두이노 쪽)을 달면 아두이노는 선을 LOW로 당기기만 할 수 있다.
+// 아래 값은 BLC-20R4 매뉴얼로 꼭 확인할 것 (롤러가 반대로 돌거나 안 돌면 여기만 바꾼다)
+const int ROLLER_SPEED     = 180;    // 0~255
+const int ROLLER_DIR_LEVEL = HIGH;   // 롤러가 반대로 돌면 LOW로
+const int BRAKE_ON_LEVEL   = LOW;    // Brk를 GND로 당기면 브레이크라고 가정
 
 // ================= 3. 튜닝값 =================
 // 속도 (0~255). 너무 낮으면 바퀴가 안 돌 수 있음
@@ -123,7 +136,14 @@ void drive(int L, int R) {   // -255~255, 음수 = 후진
 }
 
 void roller(bool on) {
-  digitalWrite(ROLLER_PIN, on ? HIGH : LOW);
+  if (on) {
+    digitalWrite(ROLLER_DIR, ROLLER_DIR_LEVEL);
+    digitalWrite(ROLLER_BRAKE, !BRAKE_ON_LEVEL);   // 브레이크 풀고
+    analogWrite(ROLLER_PWM, ROLLER_SPEED);         // 속도 주기
+  } else {
+    analogWrite(ROLLER_PWM, 0);                    // 속도 0
+    digitalWrite(ROLLER_BRAKE, BRAKE_ON_LEVEL);    // 브레이크
+  }
 }
 
 void startPulse(int L, int R, unsigned long onMs, unsigned long offMs) {
@@ -175,10 +195,13 @@ bool readVision(uint8_t &out) {
 
 // ================= setup =================
 void setup() {
-  for (int i = 0; i < 6; i++) pinMode(pins[i], OUTPUT);
-  pinMode(ROLLER_PIN, OUTPUT);
+  for (unsigned i = 0; i < sizeof(pins) / sizeof(pins[0]); i++) pinMode(pins[i], OUTPUT);
+  pinMode(ROLLER_PWM, OUTPUT);
+  pinMode(ROLLER_DIR, OUTPUT);
+  pinMode(ROLLER_BRAKE, OUTPUT);
   drive(0, 0);
   roller(false);
+  digitalWrite(STBY_PIN, HIGH);      // TB6612 깨우기 (LOW면 바퀴가 전혀 안 돈다)
 
   Serial.begin(115200);              // USB 로그 (비전 수신과 분리됨)
   VISION_PORT.begin(VISION_BAUD);

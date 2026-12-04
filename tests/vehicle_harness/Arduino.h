@@ -8,6 +8,7 @@
 #define HIGH 1
 #define LOW 0
 #define F(x) (x)
+static const uint8_t A0 = 14, A1 = 15, A2 = 16, A3 = 17, A4 = 18, A5 = 19;   // UNO numbering
 
 template <class T> T constrain(T v, T lo, T hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
