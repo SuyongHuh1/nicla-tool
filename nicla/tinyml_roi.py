@@ -39,8 +39,19 @@ def center_roi(cx, cy, size, image_w, image_h):
     return (x, y, rw, rh)
 
 
+def _val(obj, name):
+    """Read a blob field on any firmware.
+
+    OpenMV 4.x blobs expose methods (``blob.x()``); OpenMV 5.x blobs are
+    tuple-like with plain values (``blob.x``).
+    """
+    value = getattr(obj, name)
+    return value() if callable(value) else value
+
+
 def _blob_rect(blob):
-    return (int(blob.x()), int(blob.y()), int(blob.w()), int(blob.h()))
+    return (int(_val(blob, "x")), int(_val(blob, "y")),
+            int(_val(blob, "w")), int(_val(blob, "h")))
 
 
 def _distance_to_rect_sq(cx, cy, rect):
@@ -57,7 +68,7 @@ def choose_blob(blobs, cx, cy):
     for blob in blobs:
         rect = _blob_rect(blob)
         distance = _distance_to_rect_sq(cx, cy, rect)
-        pixels = int(blob.pixels())
+        pixels = int(_val(blob, "pixels"))
         key = (distance, -pixels)
         if best_key is None or key < best_key:
             best, best_key = blob, key
@@ -177,7 +188,7 @@ class TinyMlRoiDetector:
                 if blob is not None:
                     rect = padded_rect(_blob_rect(blob), self.padding, iw, ih)
                     candidate["bbox"] = list(rect)
-                    candidate["px"] = int(blob.pixels())
+                    candidate["px"] = int(_val(blob, "pixels"))
                     candidate["refined"] = True
                     candidate["region_source"] = "lab"
             results.append(candidate)
@@ -256,8 +267,8 @@ class ColorDemoDetector:
         for blob in img.find_blobs(self.thresholds, pixels_threshold=self.min_pixels,
                                    area_threshold=self.min_pixels, merge=True):
             out.append({"cls": "blob", "bbox": list(_blob_rect(blob)),
-                        "cx": int(blob.cx()), "cy": int(blob.cy()),
-                        "px": int(blob.pixels()), "source": "lab_demo",
+                        "cx": int(_val(blob, "cx")), "cy": int(_val(blob, "cy")),
+                        "px": int(_val(blob, "pixels")), "source": "lab_demo",
                         "region_source": "lab", "refined": True})
             if len(out) >= 8:
                 break

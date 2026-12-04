@@ -21,6 +21,14 @@ class Blob:
     def pixels(self): return self.v[4]
 
 
+class V5Blob:
+    """OpenMV 5.x blob: tuple-like, fields are plain values (blob.x, not blob.x())."""
+
+    def __init__(self, x, y, w, h, px):
+        self.x, self.y, self.w, self.h, self.pixels = x, y, w, h, px
+        self.cx, self.cy = x + w // 2, y + h // 2
+
+
 class Image:
     def __init__(self, blobs):
         self.blobs = blobs
@@ -111,3 +119,23 @@ def test_temporal_consensus_separates_classes_and_reset():
     temporal.reset()
     assert temporal.update([_det(cls="urine")]) == []
 
+
+
+def test_openmv5_attribute_blobs_work_like_method_blobs():
+    # OpenMV 5.0 firmware returns blobs whose fields are values, not methods.
+    containing = V5Blob(145, 105, 20, 20, 200)
+    larger = V5Blob(180, 100, 60, 60, 2000)
+    assert tinyml_roi.choose_blob([larger, containing], 153, 113) is containing
+
+    img = Image([V5Blob(140, 100, 30, 25, 500)])
+    detector = tinyml_roi.TinyMlRoiDetector(
+        Model(), aliases={"poop": "stool"},
+        roi_sizes={"stool": (100, 80), "urine": (120, 90)},
+        stool_thresholds=[(0, 45, 0, 35, 0, 45)], padding=5)
+    stool, _ = detector.detect(img)
+    assert stool["refined"] is True and stool["bbox"] == [135, 95, 40, 35]
+    assert stool["px"] == 500
+
+    demo = tinyml_roi.ColorDemoDetector([(0, 45, 0, 35, 0, 45)]).detect(img)
+    assert demo[0]["bbox"] == [140, 100, 30, 25]
+    assert (demo[0]["cx"], demo[0]["cy"], demo[0]["px"]) == (155, 112, 500)
