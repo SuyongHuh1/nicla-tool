@@ -102,6 +102,9 @@ const uint8_t       MAX_ATTEMPTS    = 3;       // 배설물 하나당 최대 수
 const unsigned long GIVEUP_CLEAR_MS = 2000;    // 포기한 뒤 0이 이만큼 이어지면 다시 작동
 
 const unsigned long TEST_REPEAT_MS = 100;      // SERIAL_TEST에서 입력값을 반복하는 주기
+// 배선 확인용: 이 주기마다 "[LINK] 20회 수신, 마지막=stop"을 출력한다. 0이면 끔.
+// 물체가 없으면 비전은 0만 보내고 [VISION] 로그는 바뀔 때만 찍히므로, 이게 없으면 선이 빠져도 모른다.
+const unsigned long LINK_LOG_MS = 2000;
 
 // ================= 상태 =================
 enum State : uint8_t {
@@ -126,6 +129,8 @@ bool pulsing = false;            // 움직임 펄스 진행 중 (움직임 → �
 unsigned long pulseStart = 0, pulseOnMs = 0, pulseOffMs = 0;
 uint8_t seenCount = 0, attempts = 0;
 bool gaveUp = false;
+int rxCount = 0;                 // LINK_LOG_MS 동안 받은 신호 수
+unsigned long lastLinkLog = 0;
 
 // ================= 모터 / 롤러 =================
 void drive(int L, int R) {   // -255~255, 음수 = 후진
@@ -224,6 +229,7 @@ void loop() {
     }
     sig = s;
     lastRxMs = now;
+    rxCount++;
     // 5로도 시작: 물체가 처음부터 목표점에 있으면 1~4 없이 바로 5가 온다
     if (state == ST_IDLE && sig != SIG_STOP && !gaveUp) { attempts = 0; setState(ST_APPROACH); }
     if (state == ST_APPROACH && !pulsing) {   // 펄스가 끝난 뒤 받은 신호로 다음 움직임을 정한다
@@ -238,6 +244,19 @@ void loop() {
     if (state == ST_VERIFY && now - stateStart >= VERIFY_WAIT_MS && sig != SIG_STOP) seenCount++;
   }
   bool commOk = (now - lastRxMs) < COMM_TIMEOUT_MS;
+
+  if (LINK_LOG_MS && now - lastLinkLog >= LINK_LOG_MS) {
+    lastLinkLog = now;
+    Serial.print(F("[LINK] "));
+    if (rxCount > 0) {
+      Serial.print(rxCount);
+      Serial.print(F("회 수신, 마지막="));
+      Serial.println(SIG_NAME[sig]);
+    } else {
+      Serial.println(F("신호 없음 - Nicla 전원·배선(PB9→A0, GND) 확인"));
+    }
+    rxCount = 0;
+  }
 
   switch (state) {
 

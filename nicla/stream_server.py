@@ -11,6 +11,10 @@
 # nvproto.py, tinyml_roi.py, approach_control.py, detection_config.py,
 # labels.txt and (optional, for the viewer) wifi_config.py.
 #
+# For the robot without a laptop, edge_main.py is the smaller main.py: the same
+# detection -> signal -> UART loop without the viewer, manual driving and
+# illumination experiments.
+#
 # In auto mode the phase-1 colour detector remains available until a FOMO
 # model is installed.  With a model, FOMO finds stool/urine centres and the
 # class-specific ROI refiner estimates the area the roller should cover.
@@ -53,15 +57,17 @@ ILLUM_SETTLE = 1            # frames discarded after switching (sensor pipeline 
 LOCK_WITH_ILLUM = True      # set exposure with the LED on, so lit frames don't saturate
 FLICKER_SAFE = True         # exposure = whole number of 8.33 ms mains-flicker periods
 MAINS_HZ = 60
-# Vehicle UART.  On Nicla Vision with OpenMV firmware this is UART(4) on PB8/PB9
-# (J2 pins 1/2, the pins Arduino's pinout labels as I2C SCL/SDA).  Check which
-# of the two is TX on your firmware's pinout.  The ToF sensor uses the internal
-# I2C(2), so there is no conflict.  Header pins are 3.3 V.
+# Vehicle UART.  On Nicla Vision with OpenMV firmware this is UART(4):
+# TX = PB9 (the pin Arduino's pinout labels I2C SDA), RX = PB8 (SCL).  TX was
+# measured on OpenMV 5.0.1 by sampling both pins while sending.  The ToF sensor
+# uses the internal I2C(2), so there is no conflict.  Header pins are 3.3 V.
+# UART(4) rejects baud rates below ~5600 on this board.
 VEHICLE_UART_ID = 4         # None = record only, nothing sent
 VEHICLE_BAUD = 9600         # the UNO reads it with SoftwareSerial (unreliable above ~19200)
 SIGNAL_RESEND_MS = 100      # repeat the current signal so a vehicle-side
                             # watchdog (stop after ~0.5 s silence) stays fed
 AUTO_PIPELINES = ("fomo_roi", "fomo_only")   # auto refuses the colour demo
+REQUIRE_COLOR_CONFIRM = bool(getattr(detection_cfg, "REQUIRE_COLOR_CONFIRM", False))
 # Signals are sent from the same loop that streams JPEG over Wi-Fi, so a slow
 # send delays the next signal (the vehicle stops after 0.5 s of silence).
 # Smaller frames in auto mode keep that loop short, and a viewer whose send
@@ -334,6 +340,12 @@ def steer_step(dets, pipeline, now_ms):
         steer.reason = "auto needs FOMO (pipeline=%s)" % pipeline
         vehicle_signal(approach_control.STOP)
         return steer.status()
+    if pipeline == "fomo_only" and REQUIRE_COLOR_CONFIRM:
+        # Without the colour check FOMO alone chases shadows.
+        steer.reset()
+        steer.reason = "auto needs ROI refinement (O key)"
+        vehicle_signal(approach_control.STOP)
+        return steer.status()
     vehicle_signal(steer.update(dets, now_ms))
     return steer.status()
 
@@ -420,6 +432,7 @@ def run(cam, tof, cam_info, illum, detector, color_detector, temporal_filter, ne
                    "roi_refine": bool(state["roi_refine"]),
                    "roi_refine_active": pipeline == "fomo_roi",
                    "temporal": bool(state["temporal"]),
+                   "color_rejected": getattr(detector, "last_rejected", 0),
                    "temporal_window": temporal_filter.window,
                    "temporal_min_hits": temporal_filter.min_hits}
             if seq % 30 == 0 or viewer.frames == 0:    # new viewers get it at once

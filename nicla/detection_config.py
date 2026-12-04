@@ -18,6 +18,10 @@ FOMO_LOAD_TO_FB = True
 # rewriting this file or rebooting the board:
 #   O = ROI refinement, T = temporal consensus, P = FOMO/colour comparison.
 ROI_REFINEMENT_ENABLED = True
+# Count a stool hit only when FOMO and the LAB colour region agree.  FOMO alone
+# fires on dark shadows / skirting boards at conf ~0.9 and would make auto mode
+# chase them.  Auto mode also refuses to drive with ROI refinement switched off.
+REQUIRE_COLOR_CONFIRM = True
 TEMPORAL_FILTER_ENABLED = True
 TEMPORAL_WINDOW = 5
 TEMPORAL_MIN_HITS = 3

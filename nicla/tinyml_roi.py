@@ -39,8 +39,19 @@ def center_roi(cx, cy, size, image_w, image_h):
     return (x, y, rw, rh)
 
 
+def _val(obj, name):
+    """Read a blob field on any firmware.
+
+    OpenMV 4.x blobs expose methods (``blob.x()``); OpenMV 5.x blobs are
+    tuple-like with plain values (``blob.x``).
+    """
+    value = getattr(obj, name)
+    return value() if callable(value) else value
+
+
 def _blob_rect(blob):
-    return (int(blob.x()), int(blob.y()), int(blob.w()), int(blob.h()))
+    return (int(_val(blob, "x")), int(_val(blob, "y")),
+            int(_val(blob, "w")), int(_val(blob, "h")))
 
 
 def _distance_to_rect_sq(cx, cy, rect):
@@ -57,7 +68,7 @@ def choose_blob(blobs, cx, cy):
     for blob in blobs:
         rect = _blob_rect(blob)
         distance = _distance_to_rect_sq(cx, cy, rect)
-        pixels = int(blob.pixels())
+        pixels = int(_val(blob, "pixels"))
         key = (distance, -pixels)
         if best_key is None or key < best_key:
             best, best_key = blob, key
@@ -116,6 +127,10 @@ class FomoModel:
                 if class_id == 0:
                     continue
                 for rect, score in detections:
+                    # OpenMV 5's Fomo postprocess can return cells below its
+                    # own threshold (seen: 0.15 with threshold 0.60).
+                    if _normalise_score(score) < self.threshold:
+                        continue
                     x, y, w, h = [int(v) for v in rect]
                     out.append(self._candidate(class_id, x, y, w, h, score))
         else:
@@ -142,7 +157,8 @@ class TinyMlRoiDetector:
 
     def __init__(self, model, aliases=None, roi_sizes=None, default_roi=(112, 112),
                  stool_thresholds=None, stool_min_pixels=120,
-                 urine_thresholds=None, urine_min_pixels=80, padding=8):
+                 urine_thresholds=None, urine_min_pixels=80, padding=8,
+                 require_color_confirm=False):
         self.model = model
         self.aliases = aliases or {}
         self.roi_sizes = roi_sizes or {}
@@ -150,6 +166,11 @@ class TinyMlRoiDetector:
         self.thresholds = {"stool": stool_thresholds, "urine": urine_thresholds}
         self.min_pixels = {"stool": stool_min_pixels, "urine": urine_min_pixels}
         self.padding = padding
+        # Drop a FOMO hit when its class has colour thresholds and no matching
+        # colour region is found around it.  Without this the stool model
+        # fires on dark shadows and skirting boards (conf ~0.9).
+        self.require_color_confirm = bool(require_color_confirm)
+        self.last_rejected = 0      # hits dropped by the colour check, last frame
 
     def describe(self):
         return {"name": self.name, "api": self.model.api,
@@ -157,6 +178,7 @@ class TinyMlRoiDetector:
 
     def detect(self, img, refine=True):
         results = []
+        rejected = 0
         iw, ih = int(img.width()), int(img.height())
         for candidate in self.model.predict(img):
             label = self.aliases.get(candidate["cls"], candidate["cls"])
@@ -177,10 +199,14 @@ class TinyMlRoiDetector:
                 if blob is not None:
                     rect = padded_rect(_blob_rect(blob), self.padding, iw, ih)
                     candidate["bbox"] = list(rect)
-                    candidate["px"] = int(blob.pixels())
+                    candidate["px"] = int(_val(blob, "pixels"))
                     candidate["refined"] = True
                     candidate["region_source"] = "lab"
+                elif self.require_color_confirm:
+                    rejected += 1
+                    continue
             results.append(candidate)
+        self.last_rejected = rejected
         return results
 
 
@@ -256,8 +282,8 @@ class ColorDemoDetector:
         for blob in img.find_blobs(self.thresholds, pixels_threshold=self.min_pixels,
                                    area_threshold=self.min_pixels, merge=True):
             out.append({"cls": "blob", "bbox": list(_blob_rect(blob)),
-                        "cx": int(blob.cx()), "cy": int(blob.cy()),
-                        "px": int(blob.pixels()), "source": "lab_demo",
+                        "cx": int(_val(blob, "cx")), "cy": int(_val(blob, "cy")),
+                        "px": int(_val(blob, "pixels")), "source": "lab_demo",
                         "region_source": "lab", "refined": True})
             if len(out) >= 8:
                 break
@@ -278,7 +304,8 @@ def create_detector(config):
             stool_min_pixels=config.STOOL_MIN_PIXELS,
             urine_thresholds=config.URINE_LAB_THRESHOLDS,
             urine_min_pixels=config.URINE_MIN_PIXELS,
-            padding=config.BBOX_PADDING_PX)
+            padding=config.BBOX_PADDING_PX,
+            require_color_confirm=getattr(config, "REQUIRE_COLOR_CONFIRM", False))
     except Exception as e:
         if mode == "tinyml_roi":
             raise
