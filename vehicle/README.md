@@ -7,16 +7,30 @@
 
 | Nicla Vision | 차량 아두이노 (UNO 기준) |
 |---|---|
-| UART TX (UART4, PB8/PB9 중 TX) | 2번 (SoftwareSerial RX) |
+| UART TX (UART4, PB8/PB9 중 TX) | A0 (SoftwareSerial RX) |
 | GND | GND |
 
 - 9600 bps. UNO의 SoftwareSerial은 115200에서 수신이 불안정하다. 신호는 100 ms에 2바이트라 9600이면 충분하다.
 - 0·1번(하드웨어 Serial)은 USB 로그·업로드 전용이라 **업로드할 때 선을 뺄 필요가 없다**. 로그는 시리얼 모니터 115200.
-- 3번 핀은 SoftwareSerial의 TX로 잡히므로 다른 용도로 쓰지 않는다 (Nicla에는 연결하지 않음).
+- A1은 SoftwareSerial의 TX로 잡히므로 다른 용도로 쓰지 않는다 (Nicla에는 연결하지 않음).
 - Nicla 핀은 3.3 V다. UNO 입력 HIGH 기준(약 3.0 V)을 넘어 보통 바로 읽히지만, 불안정하면 레벨 시프터를 쓴다.
 - Mega처럼 하드웨어 시리얼이 여러 개인 보드는 `USE_SOFT_SERIAL 0`으로 두면 `Serial1`을 쓴다.
-- 모터 드라이버(L298N 계열): ENA 5, IN1 7, IN2 8, ENB 6, IN3 9, IN4 10.
-- 롤러: 12번 핀 HIGH = 가동. 롤러 구동 방식이 정해지면 `roller()` 함수만 바꾼다.
+
+UNO 핀 배정 (회로도 기준)
+
+| 핀 | 연결 |
+|---|---|
+| D5 / D7 / D8 | TB6612 PWMA / AIN1 / AIN2 (왼쪽 바퀴) |
+| D6 / D9 / D10 | TB6612 PWMB / BIN1 / BIN2 (오른쪽 바퀴) |
+| D12 | TB6612 STBY. 켜질 때 HIGH로 둔다 (LOW면 바퀴가 안 돈다) |
+| D3 | BLC-20R4 PWM (롤러 속도). D3–GND 10 kΩ 풀다운 |
+| D4 | BLC-20R4 J3 DIR |
+| D2 | BLC-20R4 J4 Brk |
+| A0 | Nicla TX (비전 신호 수신) |
+| A1 | SoftwareSerial TX로 잡힘, 연결하지 않음 |
+
+- 롤러 브레이크·방향 극성은 BLC-20R4 매뉴얼로 확인하지 못했다. 기본은 `BRAKE_ON_LEVEL = LOW`(Brk를 GND로 당기면 브레이크),
+  `ROLLER_DIR_LEVEL = HIGH`이고, 롤러가 안 돌거나 반대로 돌면 이 두 값만 바꾼다. Ext 모드가 PWM 대신 0~5 V 전압을 받는다면 D3에 RC 필터가 필요하다.
 - 모터 전원과 보드(UNO·Nicla) 전원은 분리하고 GND만 공통으로 연결한다. 모터 출발 전류로 보드가 리셋되는 걸 막는다.
 
 Nicla 쪽은 `nicla/stream_server.py`의 `VEHICLE_UART_ID = 4` (PB8/PB9, J2 1·2번 핀)로 신호를 보낸다.
@@ -69,7 +83,7 @@ IDLE ──(1~5 수신)──> APPROACH ──(5가 0.3초 이상)──> 수거
   Nicla 제어 코드와 연결한 폐루프 시뮬레이션. 목표점 도착·수거 위치·놓침·재시도를 확인한다.
   여기서 통과한 범위: 5~10fps에서 전진 시 화면 속도 80 px/s 이하, 15fps에서 160 px/s 이하.
   실제 차의 화면 속도는 뷰어 녹화로 측정한다(수동 모드에서 W를 눌러 cy 변화 / 시간).
-- `SERIAL_TEST 1`: 비전 없이 USB 시리얼 모니터(115200)에 숫자를 넣는다 (2번 핀 입력도 같이 받는다). 마지막 숫자를 100 ms마다 계속 받은 것처럼 처리한다.
+- `SERIAL_TEST 1`: 비전 없이 USB 시리얼 모니터(115200)에 숫자를 넣는다 (A0 입력도 같이 받는다). 마지막 숫자를 100 ms마다 계속 받은 것처럼 처리한다.
   예: `1` → `3` → `5` 를 넣으면 0.3초 뒤 수거 → 확인 → "수거 성공". 확인 단계에서 `3`을 넣으면 재시도.
 - `PICKUP_ENABLED 0`: 롤러 없이 신호대로 움직이기만 한다.
 - 속도·시간 값은 코드 상단 튜닝값에서 실물에 맞춰 조정한다.
