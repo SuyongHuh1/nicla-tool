@@ -95,6 +95,62 @@ def test_roi_refinement_can_be_disabled_without_disabling_fomo():
     assert urine["source"] == "fomo" and urine["bbox"] == urine["roi"]
 
 
+def test_color_confirm_drops_stool_without_colour_region():
+    # FOMO fires on a dark shadow: no LAB blob in its ROI -> not stool.
+    img = Image([])
+    detector = tinyml_roi.TinyMlRoiDetector(
+        Model(), aliases={"poop": "stool"},
+        roi_sizes={"stool": (100, 80), "urine": (120, 90)},
+        stool_thresholds=[(0, 45, 0, 35, 0, 45)], urine_thresholds=None,
+        padding=5, require_color_confirm=True)
+    results = detector.detect(img)
+    # urine has no colour thresholds, so the check does not apply to it
+    assert [d["cls"] for d in results] == ["urine"]
+    assert detector.last_rejected == 1
+
+
+def test_color_confirm_keeps_confirmed_stool_and_skips_when_refine_off():
+    detector = tinyml_roi.TinyMlRoiDetector(
+        Model(), aliases={"poop": "stool"},
+        roi_sizes={"stool": (100, 80), "urine": (120, 90)},
+        stool_thresholds=[(0, 45, 0, 35, 0, 45)], padding=5,
+        require_color_confirm=True)
+    stool, urine = detector.detect(Image([Blob(140, 100, 30, 25, 500)]))
+    assert stool["refined"] is True and detector.last_rejected == 0
+    # refinement switched off: nothing to confirm with, FOMO hits pass through
+    stool, urine = detector.detect(Image([]), refine=False)
+    assert stool["refined"] is False and detector.last_rejected == 0
+
+
+def test_create_detector_reads_color_confirm_switch():
+    class Cfg:
+        DETECTOR_MODE = "color_demo"
+        DEMO_LAB_THRESHOLDS = [(0, 45, 0, 35, 0, 45)]
+        DEMO_MIN_PIXELS = 120
+    assert tinyml_roi.create_detector(Cfg).name == "color_demo"
+    import detection_config
+    assert detection_config.REQUIRE_COLOR_CONFIRM is True
+
+
+class _MlModel:
+    """Stands in for ml.Model with the OpenMV 5 Fomo postprocess output."""
+
+    def predict(self, images):
+        return [
+            [],                                         # background
+            [((140, 100, 16, 16), 0.91), ((40, 170, 16, 16), 0.15)],
+        ]
+
+
+def test_ml_scores_below_threshold_are_dropped():
+    # OpenMV 5's Fomo postprocess returned conf 0.15 with threshold 0.60.
+    model = tinyml_roi.FomoModel.__new__(tinyml_roi.FomoModel)
+    model.model, model.api, model.threshold = _MlModel(), "ml", 0.60
+    model.labels, model.model_path = ["background", "stool"], "fake.tflite"
+    out = model.predict(object())
+    assert [(d["cx"], round(d["conf"], 2)) for d in out] == [(148, 0.91)]
+
+
 def _det(x=100, y=80, cls="stool"):
     return {"cls": cls, "cx": x, "cy": y, "bbox": [x - 10, y - 10, 20, 20]}
 

@@ -76,7 +76,7 @@ JSON 한 줄 + `\n`. 모든 명령에 `seq`.
 
 ## 차량 연결 (UART 신호)
 
-Nicla `UART(4)` (PB8/PB9, J2 1·2번 핀) → 차량 UNO A0 핀(SoftwareSerial RX). 9600 bps.
+Nicla `UART(4)` TX = PB9 (핀맵의 I2C SDA 핀) → 차량 UNO A0 핀(SoftwareSerial RX), GND 공통. 9600 bps.
 UNO의 D2~D10, D12는 바퀴(TB6612)·롤러(BLC-20R4)가 쓴다. 핀 배정은 [vehicle/README.md](../vehicle/README.md).
 ASCII 숫자 1개 + `\n`. 바뀌면 즉시, 같은 값은 100 ms마다 반복한다.
 구현: 보드 `nicla/stream_server.py` + `nicla/approach_control.py`, 차량 `vehicle/motor_drive/motor_drive.ino`.

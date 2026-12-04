@@ -127,6 +127,10 @@ class FomoModel:
                 if class_id == 0:
                     continue
                 for rect, score in detections:
+                    # OpenMV 5's Fomo postprocess can return cells below its
+                    # own threshold (seen: 0.15 with threshold 0.60).
+                    if _normalise_score(score) < self.threshold:
+                        continue
                     x, y, w, h = [int(v) for v in rect]
                     out.append(self._candidate(class_id, x, y, w, h, score))
         else:
@@ -153,7 +157,8 @@ class TinyMlRoiDetector:
 
     def __init__(self, model, aliases=None, roi_sizes=None, default_roi=(112, 112),
                  stool_thresholds=None, stool_min_pixels=120,
-                 urine_thresholds=None, urine_min_pixels=80, padding=8):
+                 urine_thresholds=None, urine_min_pixels=80, padding=8,
+                 require_color_confirm=False):
         self.model = model
         self.aliases = aliases or {}
         self.roi_sizes = roi_sizes or {}
@@ -161,6 +166,11 @@ class TinyMlRoiDetector:
         self.thresholds = {"stool": stool_thresholds, "urine": urine_thresholds}
         self.min_pixels = {"stool": stool_min_pixels, "urine": urine_min_pixels}
         self.padding = padding
+        # Drop a FOMO hit when its class has colour thresholds and no matching
+        # colour region is found around it.  Without this the stool model
+        # fires on dark shadows and skirting boards (conf ~0.9).
+        self.require_color_confirm = bool(require_color_confirm)
+        self.last_rejected = 0      # hits dropped by the colour check, last frame
 
     def describe(self):
         return {"name": self.name, "api": self.model.api,
@@ -168,6 +178,7 @@ class TinyMlRoiDetector:
 
     def detect(self, img, refine=True):
         results = []
+        rejected = 0
         iw, ih = int(img.width()), int(img.height())
         for candidate in self.model.predict(img):
             label = self.aliases.get(candidate["cls"], candidate["cls"])
@@ -191,7 +202,11 @@ class TinyMlRoiDetector:
                     candidate["px"] = int(_val(blob, "pixels"))
                     candidate["refined"] = True
                     candidate["region_source"] = "lab"
+                elif self.require_color_confirm:
+                    rejected += 1
+                    continue
             results.append(candidate)
+        self.last_rejected = rejected
         return results
 
 
@@ -289,7 +304,8 @@ def create_detector(config):
             stool_min_pixels=config.STOOL_MIN_PIXELS,
             urine_thresholds=config.URINE_LAB_THRESHOLDS,
             urine_min_pixels=config.URINE_MIN_PIXELS,
-            padding=config.BBOX_PADDING_PX)
+            padding=config.BBOX_PADDING_PX,
+            require_color_confirm=getattr(config, "REQUIRE_COLOR_CONFIRM", False))
     except Exception as e:
         if mode == "tinyml_roi":
             raise

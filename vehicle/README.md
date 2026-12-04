@@ -7,7 +7,7 @@
 
 | Nicla Vision | 차량 아두이노 (UNO 기준) |
 |---|---|
-| UART TX (UART4, PB8/PB9 중 TX) | A0 (SoftwareSerial RX) |
+| UART4 TX = **PB9** (핀맵의 I2C **SDA** 핀) | A0 (SoftwareSerial RX) |
 | GND | GND |
 
 - 9600 bps. UNO의 SoftwareSerial은 115200에서 수신이 불안정하다. 신호는 100 ms에 2바이트라 9600이면 충분하다.
@@ -33,8 +33,9 @@ UNO 핀 배정 (회로도 기준)
   `ROLLER_DIR_LEVEL = HIGH`이고, 롤러가 안 돌거나 반대로 돌면 이 두 값만 바꾼다. Ext 모드가 PWM 대신 0~5 V 전압을 받는다면 D3에 RC 필터가 필요하다.
 - 모터 전원과 보드(UNO·Nicla) 전원은 분리하고 GND만 공통으로 연결한다. 모터 출발 전류로 보드가 리셋되는 걸 막는다.
 
-Nicla 쪽은 `nicla/stream_server.py`의 `VEHICLE_UART_ID = 4` (PB8/PB9, J2 1·2번 핀)로 신호를 보낸다.
-Arduino 핀맵에는 이 두 핀이 I2C로 표시돼 있으니 펌웨어 핀맵에서 TX 핀을 확인한다.
+Nicla 쪽은 `nicla/stream_server.py`의 `VEHICLE_UART_ID = 4`로 신호를 보낸다.
+TX는 **PB9**(Arduino 핀맵에서 I2C SDA로 표시된 핀)다. OpenMV 5.0.1에서 송신하면서 두 핀을 측정해 확인했다
+(PB8 = SCL 핀은 RX라서 연결하지 않는다).
 Nicla는 노트북 없이도 동작한다: 전원을 켜면 `auto` 모드로 시작해 신호를 계속 보낸다.
 노트북 뷰어는 화면 확인·수동 조작·비상정지(스페이스)용이고, 없어도 된다.
 노트북이 없으면 비상정지 수단이 없으므로 차량 전원 스위치를 손 닿는 곳에 둔다.
@@ -87,3 +88,36 @@ IDLE ──(1~5 수신)──> APPROACH ──(5가 0.3초 이상)──> 수거
   예: `1` → `3` → `5` 를 넣으면 0.3초 뒤 수거 → 확인 → "수거 성공". 확인 단계에서 `3`을 넣으면 재시도.
 - `PICKUP_ENABLED 0`: 롤러 없이 신호대로 움직이기만 한다.
 - 속도·시간 값은 코드 상단 튜닝값에서 실물에 맞춰 조정한다.
+
+## 노트북 없이 통합 테스트 (비전 + 차량 + 롤러)
+
+### Nicla 보드에 있어야 하는 파일
+
+`main.py`(= `nicla/stream_server.py`), `camlib.py`, `nvproto.py`, `tinyml_roi.py`, `approach_control.py`,
+`detection_config.py`, `labels.txt`, `fomo_stool_v1.tflite`. `wifi_config.py`는 없어도 된다(없으면 뷰어 없이 주행만 한다).
+전원이 들어오면 `main.py`가 바로 `auto`로 시작한다. **파란 LED가 1초 남짓 간격으로 깜빡이면 동작 중**이다.
+OpenMV IDE나 노트북 USB 도구를 실행하면 `main.py`가 멈추므로, 다 쓴 뒤에는 리셋 버튼을 누르거나 전원을 다시 넣는다.
+
+`detection_config.REQUIRE_COLOR_CONFIRM = True`가 기본이다. FOMO만으로는 걸레받이 그림자·어두운 구석을
+신뢰도 0.9로 잡아서(실측: 배변 없는 화면에서 프레임마다 8~9개) auto가 그쪽으로 계속 돈다.
+그래서 FOMO 위치 주변에서 갈색(LAB) 영역이 함께 찾아질 때만 배변으로 센다.
+뷰어에서 ROI 보정(O 키)을 끄면 auto는 주행하지 않고 정지를 보낸다.
+
+### 배선·전원
+
+- Nicla **PB9**(핀맵의 SDA) → UNO **A0**, Nicla GND ↔ UNO GND.
+- Nicla 전원: 보조배터리 USB. 모터 전원과는 분리하고 GND만 공통.
+- 노트북은 UNO USB에만 꽂아 시리얼 모니터(115200)로 로그를 본다. 필요 없으면 이것도 뺀다.
+
+### 순서 (1·2는 바퀴를 띄워 놓고)
+
+1. **차량만**: `SERIAL_TEST 1`로 업로드 → 시리얼 모니터에 `1`·`2`·`3`·`4`를 넣어 바퀴 방향 확인 →
+   `5`를 넣어 롤러 시퀀스 확인. 롤러가 안 돌거나 반대로 돌면 `BRAKE_ON_LEVEL`·`ROLLER_DIR_LEVEL`만 바꾼다.
+2. **비전 + 차량**: `SERIAL_TEST 0`으로 다시 업로드, Nicla 전원 켜기.
+   - 2초마다 `[LINK] 20회 수신, 마지막=stop` 정도가 찍혀야 한다(물체가 없으면 0만 온다).
+     `[LINK] 신호 없음`이면 Nicla 전원(파란 LED 깜빡임)과 PB9→A0, GND를 확인한다.
+   - 배변 샘플을 화면 왼쪽/오른쪽에 두면 `[VISION] left`/`right`, 화면 아래쪽 가운데(목표점)에 두면
+     `[VISION] arrived` → 0.3초 뒤 `>> 도착, 수거 시도 1` → 롤러 시퀀스 → `VERIFY`.
+3. **바닥 주행**: 차량 전원 스위치를 손 닿는 곳에 두고 시작한다(노트북이 없으면 비상정지 수단이 없다).
+   - 도착 지점은 화면 아래 가운데에서 40 px 위(`APPROACH_CONTROL["target_y_from_bottom"]`)다.
+     이 점이 롤러가 실제로 줍는 자리와 맞도록 카메라를 고정한 뒤 값을 조정한다.
