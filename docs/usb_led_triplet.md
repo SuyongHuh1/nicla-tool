@@ -1,5 +1,7 @@
 # 손으로 밀면서 LED 차분 비교하기
 
+같은 UNO 스케치로 소변 영역을 연속 검출하려면 [OFF/ON 라이브 뷰어](wet_edge_nicla.md)를 사용한다.
+
 Windows PC에 UNO와 Nicla Vision을 각각 USB로 연결한다. UNO는 기존 LED 회로를
 제어하고, Nicla는 사진을 찍는다. UNO에서 상태 변경을 확인한 뒤 PC가 Nicla에
 촬영을 요청한다. LED 전환 뒤 기본 한 프레임을 버리고 찍는다. 세 장을 모두

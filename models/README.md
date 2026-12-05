@@ -26,3 +26,9 @@ as a trained urine detection.
 
 If allocation fails, investigate board memory and supported model embedding
 before adopting a /rom/ model path. No embedded build is included here.
+
+## Experimental urine region model
+
+`wet_edge_region_v1.json` contains the 40×30 fixed-point masks' single-frame
+and OFF/ON model weights. The USB viewer loads the model and runtime onto
+the Nicla Vision temporarily. See [setup and evaluation](../docs/wet_edge_nicla.md).

@@ -25,7 +25,23 @@ class Camera:
             sensor.reset()
             sensor.set_pixformat(getattr(sensor, pixformat))
             sensor.set_framesize(getattr(sensor, framesize))
-            sensor.skip_frames(time=warmup_ms)
+            try:
+                sensor.skip_frames(time=warmup_ms)
+            except (AttributeError, TypeError, RuntimeError):
+                # Older Nicla firmware can lack skip_frames(time=...) or
+                # time out on the first capture after switching viewers.
+                deadline = time.ticks_add(time.ticks_ms(), warmup_ms)
+                captured = False
+                last_error = None
+                while time.ticks_diff(deadline, time.ticks_ms()) > 0:
+                    try:
+                        sensor.snapshot()
+                        captured = True
+                    except RuntimeError as error:
+                        last_error = error
+                        time.sleep_ms(20)
+                if not captured and last_error is not None:
+                    raise last_error
         self.locked = False
 
     def snapshot(self):
