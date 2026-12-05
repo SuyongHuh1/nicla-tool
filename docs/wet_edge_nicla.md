@@ -47,3 +47,5 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\run_wet_edge_windows.p
 [`wet_edge_region_v1.json`](../models/wet_edge_region_v1.json)의 `pair` 계수를 Nicla에서 정수 연산으로 실행한다. ON은 촬영 때 사용한 **양쪽 LED를 동시에 켠 상태**다. 화면의 `scene score`는 참고용이며 후보의 유무는 마스크에서 계산한다.
 
 한 배경에서 촬영한 홀드아웃 6묶음으로 확인했다. AI가 만든 마스크를 기준으로 젖은 바닥 4묶음의 평균 IoU는 **74.9%**, Dice는 **85.6%**였다. 마른 바닥 2묶음에서는 모두 오검출했다. 주행 중 정확도와 실제 두 보드를 연결한 상태의 처리 속도는 현장에서 따로 확인해야 한다.
+
+원본 JPEG, AI 마스크와 기준 지표는 [재현 데이터](../datasets/urine_public/v1/README.md)에 있으며, `reproduce_wet_edge_windows.ps1`로 재학습·평가할 수 있다.

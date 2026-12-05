@@ -105,3 +105,6 @@ Windows PowerShell에서 다음 명령으로 환경 구성부터 최종 모델·
 
 UNO의 LED를 OFF/ON으로 전환하며 두 장을 촬영하고, Nicla Vision에서 영역 마스크를
 계산해 Windows 뷰어에 표시한다. [모델과 설치·실행 안내](docs/wet_edge_nicla.md)를 참고한다.
+
+[소변 영역 검출 재현 데이터](datasets/urine_public/v1/README.md)에 OFF/ON 원본,
+AI 마스크, 기준 평가 결과 및 학습·평가 실행 방법을 정리했다.
