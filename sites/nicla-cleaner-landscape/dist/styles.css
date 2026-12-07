@@ -289,3 +289,27 @@ input[type="range"] { accent-color: var(--green); width: 100%; }
   .topbar { gap:6px; }.brand-mark { width:30px;height:30px; }.connection-pill,.emergency-button { height:30px; }.nav-button { height:26px; }
   .status-card { padding:8px; gap:5px; }.target-data { display:none; }.camera-status { min-height:37px; }.action-card { padding:6px 8px; }.progress-steps { margin-bottom:4px; }
 }
+
+[data-mode="v3"] .topnav,
+[data-mode="v3"] .emergency-button,
+[data-mode="v3"] .camera-stage > :not(.live-frame, .camera-status),
+[data-mode="v3"] .count-strip,
+[data-mode="v3"] .priority-section,
+[data-mode="v3"] .maneuver-strip,
+[data-mode="v3"] .action-card { display: none; }
+[data-mode="v3"] .topbar { grid-template-columns: 1fr auto; }
+[data-mode="v3"] .camera-stage { background: #101813; }
+[data-mode="v3"] .control-column { grid-template-rows: 1fr; }
+[data-mode="v3"] .status-card { padding: 13px; gap: 12px; }
+[data-mode="v3"] .status-heading h1 { font-size: clamp(14px, 2vw, 20px); }
+[data-mode="v3"] .motion-card { padding: 12px; gap: 9px; }
+[data-mode="v3"] .motion-card .eyebrow { font-size: 9px; }
+[data-mode="v3"] .motion-card-head strong { font-size: clamp(20px, 2.8vw, 30px); }
+[data-mode="v3"] .plan-confidence { font-size: 12px; font-family: ui-monospace, monospace; }
+[data-mode="v3"] .motion-card p { font-size: 10px; line-height: 1.5; }
+[data-mode="v3"] .icon-button:disabled { opacity: .4; }
+[data-mode="v3"] .live-chip[data-connected="false"] i,
+[data-mode="v3"] .connection-pill[data-connected="false"] i { background: #8e9a93; animation: none; box-shadow: none; }
+.live-frame { position: absolute; inset: 38px 0 55px; }
+.live-frame canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
+.live-frame p { position: absolute; inset: 0; align-content: center; margin: 0; color: #b4c3ba; text-align: center; font-size: 12px; }

@@ -9,6 +9,11 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
+  <script>
+    if (new URLSearchParams(location.search).get('live') === '1') {
+      document.documentElement.dataset.mode = 'v3';
+    }
+  </script>
 </head>
 <body>
   <div class="orientation-gate" aria-hidden="true">
@@ -65,6 +70,10 @@
         </div>
 
         <div class="camera-stage" id="cameraStage">
+          <div class="live-frame" id="liveFrame" hidden>
+            <canvas id="liveCanvas" width="320" height="240" aria-label="Nicla Vision 실시간 영상"></canvas>
+            <p id="liveWaiting">Nicla Vision의 USB 영상 대기 중</p>
+          </div>
           <div class="floor-grid"></div>
           <div class="light-falloff"></div>
           <div class="roller-reference">
@@ -278,6 +287,10 @@
     <div class="toast" id="toast" role="status">현재 화면을 저장했습니다</div>
   </div>
 
-  <script src="app.js"></script>
+  <script>
+    const dashboard = document.createElement('script');
+    dashboard.src = document.documentElement.dataset.mode === 'v3' ? 'live.js' : 'app.js';
+    document.body.append(dashboard);
+  </script>
 </body>
 </html>

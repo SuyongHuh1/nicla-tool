@@ -1,8 +1,7 @@
 # Nicla Cleaner mobile UI prototype
 
-Static, buildless prototype for an iPhone 18 Pro landscape viewport. It runs
-with simulated detections until the laptop bridge is connected to Nicla
-Vision.
+Buildless dashboard for an iPhone 18 Pro landscape viewport, with a simulated
+planning view and a live v3 monitor.
 
 The planning view demonstrates:
 
@@ -14,9 +13,33 @@ The planning view demonstrates:
 Urine remains explicitly marked as an untrained candidate. Its coverage route
 is a UI/behavior concept, not a validated urine-model output.
 
-The hosted version is intentionally a UI prototype: it cannot connect to the
-board's raw TCP stream. The future local bridge will serve the same `dist/`
-folder and expose browser-friendly video, state, and command endpoints.
+## Live v3 monitor
+
+Connect Nicla Vision via USB with the v3 driving stream already running. From
+the repository root, install the monitor dependencies and use the camera port
+shown by `--list-ports` in place of `COM4`.
+
+```powershell
+python -m pip install -r tools/v3_stool_diagnostics/requirements.txt
+python tools/v3_stool_diagnostics/viewer.py --list-ports
+python tools/v3_stool_diagnostics/viewer.py --port COM4 --attach --web-port 4173
+```
+
+Open `http://127.0.0.1:4173/?live=1` on the same PC. The native viewer also opens
+and supports video recording with `R`. The browser toolbar switches between the
+original picture, the selected target's FOMO cell, and its final ROI box. The
+camera image and command come from the same v3 USB packet.
+If USB disconnects, the dashboard shows a waiting state and retries the same
+port until the camera reconnects.
+
+The UART number is the command Nicla requests from the UNO. `0` requests stop,
+`1` left, `2` right, `3` forward, `4` reverse, and `5` signals alignment for
+collection. Physical movement and roller state are controlled by the UNO. The
+dashboard listens on localhost and exposes read-only telemetry.
+
+The monitor reads the `NVD1` stream from the team's [v3 board program](https://github.com/SuyongHuh1/nicla-tool/blob/feat/edge-mode-ready/board_versions/v3/main.py).
+See the [two v3 bench recordings](../../docs/v3-live-demo/README.md) for examples
+of the detection overlay and command transitions.
 
 ## Local preview
 
