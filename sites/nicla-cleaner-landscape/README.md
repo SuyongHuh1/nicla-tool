@@ -51,6 +51,9 @@ of the detection overlay and command transitions.
 
 ## Local preview
 
+For Rollie Paw's iPhone live view and actual vehicle status, see the
+[UNO integration instructions](../../vehicle/rollie_paw_uno/README.md).
+
 ```powershell
 python -m http.server 4173 --directory dist
 ```

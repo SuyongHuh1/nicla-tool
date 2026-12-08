@@ -451,12 +451,16 @@ def main():
     parser.add_argument("--log", type=Path, help="Save JSON Lines telemetry in a new file")
     parser.add_argument("--record-dir", type=Path, default=Path("recordings/nicla-v3"))
     parser.add_argument("--web-port", type=int, help="Serve the landscape dashboard on localhost in attach mode")
+    parser.add_argument("--uno-port", help="UNO USB port for vehicle task logs, distinct from the Nicla port")
     add_roller_arguments(parser)
     parser.add_argument("--roller-calibration", type=Path, default=Path(CALIBRATION_FILE),
                         help="Load at startup and save with P in the comparison view")
     args = parser.parse_args()
     if args.web_port is not None and (args.demo or not 1 <= args.web_port <= 65535):
         parser.error("--web-port requires the comparison or attach view and a port between 1 and 65535")
+    if args.uno_port and (not args.attach or args.web_port is None or not args.port
+                          or args.uno_port.casefold() == args.port.casefold()):
+        parser.error("--uno-port requires --attach, --web-port, and a separate USB port")
     try:
         roller = roller_from_args(args)
         if roller is None and not (args.demo or args.attach or args.list_ports) and args.roller_calibration.is_file():
@@ -476,11 +480,16 @@ def main():
 
     report = args.log.open("x", encoding="utf-8") if args.log else nullcontext()
     web = nullcontext()
+    vehicle = nullcontext()
+    if args.uno_port is not None:
+        from vehicle_status import VehicleSerial
+
+        vehicle = VehicleSerial(args.uno_port)
     if args.web_port is not None:
         from web_monitor import V3WebMonitor
 
-        web = V3WebMonitor(args.web_port)
-    with report as log, web as monitor:
+        web = V3WebMonitor(args.web_port, vehicle if args.uno_port else None)
+    with report as log, vehicle, web as monitor:
         last_error = None
         while True:
             try:

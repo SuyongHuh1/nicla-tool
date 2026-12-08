@@ -4,7 +4,7 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>Rollie Paw · iPhone 가로형</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'"/>
 <style>
     :root {
       --ios-blue: #007aff;
@@ -184,7 +184,7 @@
     </div>
     <div class="app-phase">
       <dt>현재 작업</dt>
-      <dd id="phase-title">탐색</dd>
+      <dd id="phase-title">대기</dd>
     </div>
   </dl>
 
@@ -202,12 +202,13 @@
   <details class="app-scenarios" id="scenario-panel">
     <summary>다른 상황 보기</summary>
     <div class="app-scene-list" role="group" aria-label="미리보기 시나리오">
-      <button type="button" data-scenario="search" aria-pressed="true">감지 없음 · 탐색</button>
+      <button type="button" data-scenario="search" aria-pressed="true">감지 없음 · 대기</button>
       <button type="button" data-scenario="move" aria-pressed="false">분변 · 이동</button>
       <button type="button" data-scenario="align" aria-pressed="false">분변 · 정렬</button>
-      <button type="button" data-scenario="contact" aria-pressed="false">분변 · 정지선 도달</button>
-      <button type="button" data-scenario="collect" aria-pressed="false">분변 · 수거</button>
-      <button type="button" data-scenario="wet" aria-pressed="false">소변 · 영역 확인</button>
+      <button type="button" data-scenario="contact" aria-pressed="false">분변 · 정지</button>
+      <button type="button" data-scenario="collect" aria-pressed="false">분변 · 수거 중</button>
+      <button type="button" data-scenario="verify" aria-pressed="false">감지 없음 · 재확인</button>
+      <button type="button" data-scenario="wet" aria-pressed="false">소변 · 정지</button>
     </div>
   </details>
 </aside>
@@ -215,12 +216,13 @@
 <script src="roller-preview-edges.js"></script>
 <script>
     const scenarios = {
-      search: { type: 'empty', title: '탐색' },
+      search: { type: 'empty', title: '대기' },
       move: { type: 'stool', image: 'iphone-roller-move.jpg', box: [124, 23, 120, 157], title: '이동', movement: '↑ 전진', tofMm: 129 },
       align: { type: 'stool', image: 'iphone-roller-approach.jpg', frame: 2728, box: [90, 19, 124, 158], title: '정렬', movement: '← 좌회전', tofMm: 128 },
       contact: { type: 'stool', image: 'iphone-roller-contact.jpg', frame: 2755, box: [110, 61, 139, 179], title: '이동', movement: '↑ 전진', tofMm: 131 },
-      collect: { type: 'stool', box: [107, 24, 117, 128], title: '수거', movement: '✓ 수거 요청' },
-      wet: { type: 'wet', title: '영역 확인', movement: '■ 정지' },
+      collect: { type: 'stool', box: [107, 24, 117, 128], title: '수거 중', movement: '✓ 수거 요청' },
+      verify: { type: 'empty', title: '재확인', movement: '■ 정지' },
+      wet: { type: 'wet', title: '정지', movement: '■ 정지' },
     };
     const targetLabels = { stool: '분변', wet: '소변' };
     const images = {
@@ -327,7 +329,7 @@
         const reached = reachesRoller(rollerPreviewEdges[activeScenario.frame] ?? [], leftY, rightY);
         roller.dataset.reached = String(reached);
         document.getElementById('movement-label').textContent = reached ? '■ 정지' : activeScenario.movement;
-        document.getElementById('phase-title').textContent = reached ? '정지선 도달' : activeScenario.title;
+        document.getElementById('phase-title').textContent = reached ? '정지' : activeScenario.title;
       }
     }
 
@@ -404,6 +406,12 @@
         panel.querySelector('summary').focus();
       });
     }
-    showScenario('search');
+    if (new URLSearchParams(location.search).get('live') === '1') {
+      const script = document.createElement('script');
+      script.src = 'vehicle-live.js';
+      document.body.append(script);
+    } else {
+      showScenario('search');
+    }
   </script>
 </body></html>

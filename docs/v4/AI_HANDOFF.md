@@ -14,17 +14,19 @@
 | [iphone.html](../../sites/rollie-paw-v4/iphone.html) | 4:3 녹화 미리보기, 방향 표시, 감지 대상과 현재 작업, 롤러 보정 UI다. CSS, 이미지, 검출 예제 데이터는 모두 저장소에 있다. |
 | [roller-preview-edges.js](../../sites/rollie-paw-v4/roller-preview-edges.js) | 녹화에서 추출한 대상의 열별 끝 좌표다. 브라우저가 높이와 각도가 바뀔 때 도달 여부를 다시 계산한다. |
 | [calibration_server.py](../../tools/v3_stool_diagnostics/calibration_server.py) | 루프백에만 접속을 받는다. `GET /api/roller-calibration`은 연결과 파일 상태를 읽고, `POST`는 동일 출처 요청을 검증한 뒤 Windows USB 드라이브의 보정값을 갱신하고 다시 읽어 확인한다. |
-| [viewer.py](../../tools/v3_stool_diagnostics/viewer.py) | Nicla USB 실시간 진단과 영상·JSONL 기록을 제공한다. |
+| [viewer.py](../../tools/v3_stool_diagnostics/viewer.py) | Nicla USB 실시간 진단과 영상·JSONL 기록을 제공한다. `--attach --web-port 4173 --uno-port COM5`로 UNO 로그를 함께 연결한다. |
+| [vehicle_status.py](../../tools/v3_stool_diagnostics/vehicle_status.py) | UNO USB 로그에서 현재 작업을 읽는다. 상태는 `/api/vehicle/state`에서 조회하고 영상은 `/api/v3/frame`으로 별도 조회한다. |
+| [UNO 통합 스케치](../../vehicle/rollie_paw_uno/README.md) | 차량팀 적용 파일, 배선, 실시간 화면 실행 방법이 있다. |
 | [board_versions/v4](../../board_versions/v4) | 배포용 보드 코드와 기존 분변 FOMO 모델이다. 부팅할 때 `roller_calibration.json`을 읽으며, 보정 파일이 없거나 잘못됐으면 정지 상태로 시작한다. |
 
 ## 재현 및 검증
 
-- 브라우저에서 처음에 `없음 / 탐색`이 표시되는지 확인한다. **다른 상황 보기**에서 분변 이동·정렬·수거와 소변 영역 확인을 검증한다. **설정**을 열었을 때 롤러 선이 표시되고 높이·각도에 따라 판정이 바뀐다.
+- 브라우저에서 처음에 `없음 / 대기`가 표시되는지 확인한다. **다른 상황 보기**에서 이동·정렬·정지·수거 중·재확인을 확인한다. **설정**을 열었을 때 롤러 선이 표시되고 높이·각도에 따라 판정이 바뀐다.
 - 아래 명령은 USB 저장 API 테스트와 롤러 검출 테스트를 실행한다. HTTP 테스트는 임시 폴더를 사용한다.
 
 ```text
 python -m pip install pytest -r tools/v3_stool_diagnostics/requirements.txt
-python -m pytest -q tests/test_nicla_calibration_server.py tests/test_v3_stool_regions.py
+python -m pytest -q tests/test_nicla_calibration_server.py tests/test_v3_stool_regions.py tests/test_vehicle_status.py
 ```
 
 - [v4 안내](README.md#검증)의 재생 명령은 `docs/v4/validation/`에 포함된 JPEG ZIP과 JSONL로 PC 비교 결과를 만든다. 긴 분변 주행 구간 2715–2753에서 39프레임에 박스 하나씩 유지됐다.

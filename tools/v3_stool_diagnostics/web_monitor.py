@@ -10,12 +10,14 @@ from urllib.parse import parse_qs, urlsplit
 
 
 DIST = Path(__file__).resolve().parents[2] / "sites" / "nicla-cleaner-landscape" / "dist"
+ROLLIE_PAW = DIST.parents[1] / "rollie-paw-v4"
 FRAME_TIMEOUT = 1.5
 
 
 class V3WebMonitor:
-    def __init__(self, port):
+    def __init__(self, port, vehicle=None):
         self.port = port
+        self.vehicle = vehicle
         self._lock = Lock()
         self._frame = None
         self._version = 0
@@ -29,10 +31,18 @@ class V3WebMonitor:
 
             def do_GET(self):
                 request = urlsplit(self.path)
-                if request.path != "/api/v3/frame":
+                if request.path.startswith("/rollie-paw/"):
+                    self.directory = str(ROLLIE_PAW)
+                    self.path = self.path.removeprefix("/rollie-paw")
                     return super().do_GET()
-                after = parse_qs(request.query).get("after", [None])[0]
-                payload = monitor.get_frame(after)
+                if request.path == "/api/vehicle/state":
+                    state = monitor.vehicle.snapshot() if monitor.vehicle else {"configured": False}
+                    payload = json.dumps(state).encode("utf-8")
+                elif request.path == "/api/v3/frame":
+                    after = parse_qs(request.query).get("after", [None])[0]
+                    payload = monitor.get_frame(after)
+                else:
+                    return super().do_GET()
                 self.send_response(200 if payload is not None else 204)
                 self.send_header("Cache-Control", "no-store")
                 if payload is not None:
@@ -40,7 +50,10 @@ class V3WebMonitor:
                     self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
                 if payload is not None:
-                    self.wfile.write(payload)
+                    try:
+                        self.wfile.write(payload)
+                    except ConnectionError:
+                        pass
 
             def log_message(self, *args):
                 pass
@@ -49,6 +62,7 @@ class V3WebMonitor:
         self._thread = Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
         print(f"v3 dashboard http://127.0.0.1:{self._server.server_port}/?live=1", flush=True)
+        print(f"Rollie Paw http://127.0.0.1:{self._server.server_port}/rollie-paw/iphone.html?live=1", flush=True)
         return self
 
     def __exit__(self, *_exc):

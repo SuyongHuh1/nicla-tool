@@ -54,18 +54,22 @@ class RollerDrive:
 
         lock_x, lock_y = self.controller.pos
         target = min(objects, key=lambda item: (item["cx"] - lock_x) ** 2 + (item["cy"] - lock_y) ** 2)
+        if self._reached(frame, target["region"]):
+            # Stop before checking lateral alignment. An off-center object
+            # that has reached the line still must not trigger pickup.
+            if abs(target["cx"] - width / 2) > self.lateral:
+                self.settled = 0
+                return objects, codes.STOP
+            self.settled += 1
+            return objects, codes.ARRIVED if self.settled >= self.arrive_frames else codes.STOP
+
+        self.settled = 0
         if abs(target["cx"] - width / 2) > self.lateral:
-            self.settled = 0
             command = codes.LEFT if target["cx"] < width / 2 else codes.RIGHT
             return objects, direction if direction == command else codes.STOP
-        if not self._reached(frame, target["region"]):
-            self.settled = 0
-            if target["near_edge_visible"] and direction not in (codes.LEFT, codes.RIGHT):
-                return objects, codes.FORWARD
-            return objects, codes.STOP
-
-        self.settled += 1
-        return objects, codes.ARRIVED if self.settled >= self.arrive_frames else codes.STOP
+        if target["near_edge_visible"] and direction not in (codes.LEFT, codes.RIGHT):
+            return objects, codes.FORWARD
+        return objects, codes.STOP
 
     def _reached(self, frame, region):
         """Check a connected LAB run at or beyond the angled line inside the target."""

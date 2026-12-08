@@ -25,10 +25,12 @@ const phases = {
   lost: '탐색',
 };
 const motionPhases = { 1: '정렬', 2: '정렬', 3: '이동', 4: '이동', 5: '수거 요청' };
+const vehicleTasks = { IDLE: '대기', MOVE: '이동', ALIGN: '정렬', STOP: '정지', COLLECT: '수거 중', VERIFY: '재확인' };
 const detectionLabels = { stool: '분변', urine: '소변' };
 
 let layer = 'roi';
 let current = null;
+let visionTask = '카메라 연결 대기';
 
 function setText(element, value) {
   if (element.textContent !== value) element.textContent = value;
@@ -167,7 +169,7 @@ function showStatus(frame) {
     setText(byId('driveHudSymbol'), command[1]);
   }
   const error = frame?.steer?.err;
-  setText(byId('statusTitle'), state);
+  visionTask = state;
   const target = byId('liveTarget');
   setText(target, connected ? targetKinds.map(kind => detectionLabels[kind]).join(' · ') || '없음' : '—');
   setText(byId('liveError'), error ? `X ${error[0]} / Y ${error[1]} px` : '—');
@@ -182,6 +184,21 @@ function selectLayer(name) {
     button.setAttribute('aria-pressed', String(selected));
   }
   drawFrame();
+}
+
+async function pollVehicle() {
+  try {
+    const response = await fetch('/api/vehicle/state', { cache: 'no-store', signal: AbortSignal.timeout(1200) });
+    if (response.ok) {
+      const vehicle = await response.json();
+      if (vehicle.configured !== false) {
+        return vehicle.connected ? (vehicleTasks[vehicle.task] ?? '차량 상태 대기') : '차량 연결 대기';
+      }
+    }
+  } catch {
+    return '상태 수신 대기';
+  }
+  return null;
 }
 
 async function poll() {
@@ -232,7 +249,8 @@ selectLayer(layer);
 showStatus();
 
 async function refresh() {
-  await poll();
+  const [, vehicleTask] = await Promise.all([poll(), pollVehicle()]);
+  setText(byId('statusTitle'), vehicleTask ?? visionTask);
   setTimeout(refresh, 125);
 }
 

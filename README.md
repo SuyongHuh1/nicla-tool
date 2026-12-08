@@ -2,7 +2,7 @@
 
 ## Rollie Paw v4
 
-[v4 설치·검증 안내](docs/v4/README.md) · [Nicla 보드 파일](board_versions/v4) · [Rollie Paw UI](sites/rollie-paw-v4)
+[v4 설치·검증 안내](docs/v4/README.md) · [Nicla 보드 파일](board_versions/v4) · [Rollie Paw UI](sites/rollie-paw-v4) · [차량팀 적용 안내](vehicle/rollie_paw_uno/README.md)
 
 ZIP을 푼 루트에서 `py .\run_rollie_paw.py`를 실행하면 브라우저에서 오프라인 미리보기가 열린다. [AI 및 개발자용 인수인계](docs/v4/AI_HANDOFF.md)
 
