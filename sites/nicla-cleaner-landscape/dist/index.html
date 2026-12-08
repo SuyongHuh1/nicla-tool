@@ -71,7 +71,13 @@
 
         <div class="camera-stage" id="cameraStage">
           <div class="live-frame" id="liveFrame" hidden>
-            <canvas id="liveCanvas" width="320" height="240" aria-label="Nicla Vision 실시간 영상"></canvas>
+            <div class="live-picture">
+              <canvas id="liveCanvas" width="320" height="240" aria-label="Nicla Vision 실시간 영상"></canvas>
+              <div class="drive-hud" id="driveHud" hidden>
+                <div><span id="driveHudSource">Nicla → UNO</span><strong id="driveHudLabel"></strong></div>
+                <b id="driveHudSymbol" aria-hidden="true"></b>
+              </div>
+            </div>
             <p id="liveWaiting">Nicla Vision의 USB 영상 대기 중</p>
           </div>
           <div class="floor-grid"></div>
@@ -136,7 +142,7 @@
               <strong id="stageTarget">분변 #1</strong>
             </div>
             <div class="camera-metric"><span>위치</span><b id="stagePosition">왼쪽 42mm · 앞 183mm</b></div>
-            <div class="camera-metric"><span>다음 동작</span><b id="stageStability">좌회전 8°</b></div>
+            <div class="camera-metric demo-stage-command"><span>다음 동작</span><b id="stageStability">좌회전 8°</b></div>
           </div>
         </div>
       </section>
@@ -146,10 +152,19 @@
           <div class="status-heading">
             <div>
               <span class="eyebrow">현재 작업</span>
+              <div class="live-status-label" hidden>현재 작업</div>
               <h1 id="statusTitle">분변 2개 감지됨</h1>
+            </div>
+            <div class="live-target-kind" hidden>
+              <span class="live-status-label">감지 대상</span>
+              <strong id="liveTarget">없음</strong>
             </div>
             <span class="status-badge" id="statusBadge">대상 확인</span>
           </div>
+
+          <dl class="live-readings" id="liveReadings" hidden>
+            <div><dt>정렬 오차</dt><dd id="liveError">—</dd></div>
+          </dl>
 
           <div class="count-strip">
             <button class="count-item active" data-filter="stool">
@@ -187,6 +202,15 @@
             </div>
             <p id="planStrategy">중심을 롤러 폭에 맞춘 뒤 직선 접근하여 수거합니다.</p>
           </div>
+
+          <section class="tof-card" id="tofCard" aria-labelledby="tofTitle" hidden>
+            <div class="tof-heading">
+              <div><h2 id="tofTitle">ToF 거리</h2><span>센서 정면 기준</span></div>
+              <strong id="tofValue">—</strong>
+            </div>
+            <canvas id="tofChart" width="440" height="164" role="img" aria-label="최근 15초 ToF 센서 거리 그래프"></canvas>
+            <div class="tof-time"><span>15초 전</span><span>10초 전</span><span>5초 전</span><span>현재</span></div>
+          </section>
         </section>
 
         <section class="action-card">

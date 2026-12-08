@@ -1,0 +1,48 @@
+# Rollie Paw v4
+
+팀의 Nicla Vision v3 보드 프로그램과 기존 분변 FOMO 모델을 바탕으로 롤러 접근 판단을 추가했다. UI는 감지 대상과 현재 작업을 별도로 표시한다.
+
+| 변경 | 동작 |
+| --- | --- |
+| 긴 분변 검출 | FOMO 후보를 LAB 연결 영역에 배정한다. 같은 영역은 하나로 묶고 잘린 방향으로 ROI를 늘린다. 화면 박스는 프레임 사이에서 스무딩한다. |
+| 롤러 접근 | 320×240 영상의 기준선 높이와 각도를 설정한다. 보드는 중앙 정렬 후 분변 영역이 선에 도달하면 정지하고 연속 확인 후 UNO에 수거를 요청한다. |
+| 설정 및 저장 | 웹의 설정 화면에서 높이와 각도를 보정한다. Windows 로컬 서버가 USB로 연결된 v4 보드에 설정을 저장한다. |
+| 상태 UI | 감지 대상은 없음·분변·소변으로, 현재 작업은 탐색·이동·정렬·수거 등으로 표시한다. 왼쪽 위에는 이동 방향을 표시한다. |
+
+## UI 열기
+
+저장소 루트에서 실행한다. Windows PowerShell에서는 `python` 대신 `py`를 사용할 수 있다.
+
+```powershell
+python tools/v3_stool_diagnostics/calibration_server.py --preview-dir sites/rollie-paw-v4
+```
+
+[Rollie Paw 미리보기](http://127.0.0.1:4180/iphone.html)의 **다른 상황 보기**에서 녹화 시나리오를 바꾼다. **설정**에서는 샘플 프레임의 롤러 기준선과 도달 판정이 높이·각도 변경에 따라 바뀐다. **Nicla에 저장**은 실제 v4 보드의 USB 드라이브에 설정을 기록한다. 자동 저장은 Windows에서 지원한다.
+
+실시간 USB 영상으로 보정할 때는 모터 전원을 끄고 [진단 뷰어](../../tools/v3_stool_diagnostics/README.md)를 연다. `C`로 높이를 잡고, `W` / `S`로 위아래, `J` / `L`로 각도를 조정한다. `[` / `]`로 정지 신호를 앞당길 수 있고, `P`로 실측한 값을 `roller_calibration.json`에 저장한다.
+
+## 보드 설치
+
+1. 기존 Nicla 드라이브를 백업한다.
+2. [v4 보드 폴더](../../board_versions/v4)의 `.py` 파일, `labels.txt`, `.tflite`를 Nicla 드라이브 루트에 복사한다. 진단 창에서 저장한 `roller_calibration.json`을 복사하거나 웹의 **설정 → Nicla에 저장**을 사용한다.
+3. USB 드라이브를 안전하게 추출하고 Nicla를 재시작한다. 보드는 켜질 때 보정값을 읽는다. 보정 파일이 없거나 잘못됐으면 정지 상태로 시작한다.
+
+기존 UNO UART 규격을 사용한다. `0`은 정지, `5`는 수거 요청이다. 수거 시퀀스는 UNO가 실행한다. 웹 미리보기는 녹화 프레임이고, 별도의 [v3/v4 USB 모니터](../../sites/nicla-cleaner-landscape/README.md)에서 연결된 보드의 영상을 볼 수 있다.
+
+## 검증
+
+[긴 분변 주행 비교](rollie-paw-long-stool-v3.jpg) · [중복 박스 비교](rollie-paw-long-stool-candidates.jpg) · [롤러 기준선 비교](rollie-paw-horizontal-roller-check.jpg)
+
+긴 분변이 보이는 주행 구간(2715–2753번)에서 수정본은 39프레임 모두 박스 하나를 표시했다. 일부 프레임에서 분변 양 끝의 포함 범위가 개선됐다. 급격히 시점이 바뀌면 3/5 필터 때문에 박스가 잠깐 비는 구간이 있었다. 아래 샘플로 비교 사진을 다시 만들 수 있다.
+
+```powershell
+python -m pip install -r tools/v3_stool_diagnostics/requirements.txt
+python tools/v3_stool_diagnostics/replay_regions.py docs/v4/validation/long-stool-drive.jsonl --frames 2715 2728 2738 2744 2755 2792 --roller-line-y 200 --sheet v4-comparison.jpg --out v4-replay.jsonl
+```
+
+PC 영상 재생, 보정 파일 저장·읽기, 주행 신호 시뮬레이션을 검증했다. 실차의 정지 거리와 수거 동작은 장착 후 검증한다. 소변은 UI와 검출 이벤트 표시를 지원한다. v4 보드 패키지는 분변 모델을 사용하므로 소변 실시간 판단에는 별도 모델과 실험이 필요하다.
+
+## 기준 버전
+
+- 보드 기준은 [팀 v3 스냅샷](https://github.com/SuyongHuh1/nicla-tool/tree/a0cc7f6f15121ebf0a90036aca6dc399e6eb1660/board_versions/v3)이다.
+- UI 및 진단의 이전 버전은 [v3 라이브 대시보드](https://github.com/SuyongHuh1/nicla-tool/tree/21d29d53d4c20ebd63f9775db6157ffc53cd1556)다.

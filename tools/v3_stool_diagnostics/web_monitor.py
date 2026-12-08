@@ -57,7 +57,14 @@ class V3WebMonitor:
         self._thread.join()
 
     def publish(self, header, jpeg):
-        payload = {key: header.get(key) for key in ("seq", "w", "h", "fps", "sig", "steer", "selected")}
+        payload = {key: header.get(key) for key in ("seq", "w", "h", "fps", "sig", "steer", "selected", "tof_mm",
+                                                   "roller_contact")}
+        detections = header.get("confirmed", header.get("det", header.get("selected", [])))
+        kinds = {item.get("cls") for item in detections}
+        payload["target_kinds"] = [kind for kind in ("stool", "urine") if kind in kinds]
+        if "confirmed" in header:
+            payload["selected"] = header["confirmed"][:1]
+            payload["diagnostic"] = True
         self._version += 1
         payload.update(connected=True, version=self._version, jpeg=base64.b64encode(jpeg).decode("ascii"))
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")

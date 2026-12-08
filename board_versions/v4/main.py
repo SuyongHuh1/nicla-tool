@@ -1,0 +1,212 @@
+# edge_main.py - the robot program for the Nicla Vision.  Save it on the board
+# as main.py: it starts at power-on and needs no laptop.
+#
+#   camera -> FOMO + LAB colour check (tinyml_roi) -> 3-of-5 frame consensus
+#   -> approach_control picks a signal -> "<digit>\n" to the vehicle over UART
+#
+#   0 stop  1 left  2 right  3 forward  4 backward  5 arrived
+#
+# Wiring: UART4 TX = PB9 (the header pin labelled SDA) -> UNO A0, GND -> GND.
+# 9600 bps.  The signal is sent at once when it changes and repeated every
+# 100 ms otherwise, so the vehicle can stop when the link goes quiet.
+#
+# RGB LED: blue toggles every 10 frames while the loop runs (~1.2 s at 8 fps).
+# Red instead of blue = the FOMO model did not load; only "stop" is sent.
+#
+# Live view on a Mac (optional): keep the USB cable in and run
+#   python laptop/live_detect.py --attach
+# While that viewer has the USB port open, each frame also goes out over USB
+# (camera JPEG + detections + signal + ToF).  Driving is not interrupted, and
+# closing the viewer leaves the robot running.  Use that viewer rather than
+# OpenMV IDE: the IDE would get these binary packets in its terminal.
+#
+# Board files: main.py (this file), camlib.py, tinyml_roi.py,
+# approach_control.py, detection_config.py, labels.txt, fomo_stool_v1.tflite.
+# The version with the Wi-Fi viewer, manual driving and the illumination
+# experiments is stream_server.py.
+
+import time
+import gc
+import json
+import struct
+
+import camlib
+import detection_config as cfg
+import tinyml_roi
+import approach_control
+
+UART_ID = 4
+BAUD = 9600             # the UNO reads it with SoftwareSerial (unreliable above ~38400)
+RESEND_MS = 100
+FRAMESIZE = "QVGA"      # 320x240; the controller's pixel settings assume this
+LED_EVERY = 10          # frames per LED toggle
+MONITOR_JPEG_Q = 35
+MONITOR_BUDGET_MS = 80  # a frame the Mac does not take in time is cut short
+
+
+class SignalSender:
+    """Write "<digit>\\n" when the signal changes, otherwise once per resend_ms."""
+
+    def __init__(self, uart, resend_ms=RESEND_MS):
+        self.uart = uart
+        self.resend_ms = resend_ms
+        self.last = None
+        self.last_ms = 0
+
+    def send(self, sig, now_ms, force=False):
+        if (not force and sig == self.last
+                and time.ticks_diff(now_ms, self.last_ms) < self.resend_ms):
+            return False
+        self.last, self.last_ms = sig, now_ms
+        if self.uart is not None:
+            try:
+                self.uart.write(("%d\n" % sig).encode())
+            except Exception as e:
+                print("# UART write failed:", e)
+        return True
+
+
+class Robot:
+    """One camera frame in, one signal out."""
+
+    def __init__(self, detector, sender):
+        self.detector = detector
+        self.sender = sender
+        # Without the FOMO model (colour-demo fallback) the vehicle never moves.
+        self.can_drive = detector.name == "tinyml_roi"
+        self.temporal = tinyml_roi.TemporalConsensus(
+            cfg.TEMPORAL_WINDOW, cfg.TEMPORAL_MIN_HITS, cfg.TEMPORAL_MAX_DISTANCE_PX)
+        self.steer = None
+        self.roller = None
+        if self.can_drive:
+            try:
+                from roller_drive import RollerDrive
+                self.roller = RollerDrive.load(detector, cfg, approach_control)
+            except (ImportError, OSError, ValueError, TypeError, KeyError) as error:
+                print("# Roller calibration unavailable:", error)
+                self.can_drive = False
+        self.dets = []          # last frame's targets, for the USB monitor
+        self.sig = approach_control.STOP
+
+    def step(self, img, now_ms):
+        dets = []
+        sig = approach_control.STOP
+        if self.can_drive:
+            dets, sig = self.roller.step(img, now_ms)
+            self.steer = self.roller.controller
+        self.sender.send(sig, now_ms)
+        self.dets, self.sig = dets, sig
+        return sig
+
+
+class UsbMonitor:
+    """Frames + detections for the Mac viewer (laptop/live_detect.py --attach).
+
+    Sends only while the Mac has the USB serial port open, and only after the
+    frame's UART signal went out.  Packet: b"NVD1" + <III seq, header length,
+    JPEG length> + JSON header + JPEG.  A packet the Mac does not take within
+    MONITOR_BUDGET_MS is cut short so driving never waits on USB; the viewer
+    finds the next b"NVD1" again.
+    """
+
+    MAGIC = b"NVD1"
+
+    def __init__(self, usb=None):
+        if usb is None:
+            try:
+                import pyb
+                usb = pyb.USB_VCP()
+            except ImportError:            # PC tests: no USB, never sends
+                pass
+        self.usb = usb
+        self.tof = camlib.open_tof()       # only for the viewer's ToF graph
+        self.seq = 0
+        self.fresh = 0                     # packets since the viewer attached
+
+    def _write(self, data, t0):
+        m = memoryview(data)
+        while len(m):
+            n = self.usb.write(m)
+            if n:
+                m = m[n:]
+            elif time.ticks_diff(time.ticks_ms(), t0) >= MONITOR_BUDGET_MS:
+                return False
+            else:
+                time.sleep_ms(2)
+        return True
+
+    def send(self, img, robot, now_ms, fps):
+        if self.usb is None or not self.usb.isconnected():
+            self.fresh = 0
+            return False
+        steer = robot.steer
+        hdr = {"seq": self.seq, "ms": now_ms, "w": img.width(), "h": img.height(),
+               "det": robot.dets, "drop_n": getattr(robot.detector, "last_rejected", 0),
+               "tof_mm": camlib.tof_read(self.tof), "sig": robot.sig,
+               "steer": steer.status() if steer is not None else {},
+               "detector": robot.detector.name, "pipe": "edge", "fps": round(fps, 1)}
+        hdr["steer"]["sig"] = robot.sig
+        hdr["steer"]["name"] = approach_control.SIGNAL_NAMES[robot.sig]
+        if self.fresh < 3:                 # the viewer prints it once after attaching
+            hdr["info"] = robot.detector.describe()
+        h = json.dumps(hdr).encode()
+        try:
+            j = camlib.jpeg_bytes(img, MONITOR_JPEG_Q)
+        except Exception:                  # low on memory: header only this time
+            gc.collect()
+            j = b""
+        t0 = time.ticks_ms()
+        try:
+            ok = (self._write(self.MAGIC + struct.pack("<III", self.seq, len(h), len(j)) + h, t0)
+                  and self._write(j, t0))
+        except OSError:                    # cable pulled mid-packet
+            ok = False
+        self.seq += 1
+        self.fresh += 1
+        return ok
+
+
+def open_uart():
+    try:
+        from machine import UART
+        return UART(UART_ID, BAUD)
+    except Exception as e:
+        print("# vehicle UART unavailable:", e)
+        return None
+
+
+def main():
+    cam = camlib.Camera(FRAMESIZE)          # auto exposure settles here,
+    cam.lock()                              # then exposure / gain / white balance stay fixed
+    detector = tinyml_roi.create_detector(cfg)
+    print("# detector", detector.describe())
+    sender = SignalSender(open_uart())
+    sender.send(approach_control.STOP, time.ticks_ms(), force=True)
+    robot = Robot(detector, sender)
+    led = camlib.Led("LED_BLUE" if robot.can_drive else "LED_RED")
+    led.set(True)
+    monitor = UsbMonitor()
+    print("# running, drive=%s" % robot.can_drive)
+    n, fps, t_prev = 0, 0.0, time.ticks_ms()
+    try:
+        while True:
+            img = cam.snapshot()
+            now = time.ticks_ms()
+            robot.step(img, now)
+            dt = time.ticks_diff(now, t_prev)
+            t_prev = now
+            if dt > 0:
+                fps = 0.8 * fps + 0.2 * (1000.0 / dt)
+            monitor.send(img, robot, now, fps)
+            n += 1
+            if n % LED_EVERY == 0:
+                led.toggle()
+                gc.collect()
+    finally:
+        # crash or Ctrl-C: leave the vehicle stopped
+        sender.send(approach_control.STOP, time.ticks_ms(), force=True)
+        led.set(False)
+
+
+if __name__ == "__main__":
+    main()

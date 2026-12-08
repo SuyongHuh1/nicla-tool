@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+
+<html lang="ko"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Rollie Paw · iPhone 가로형</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&amp;family=Noto+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface-tint": "#38684d",
+            "on-error": "#ffffff",
+            "on-tertiary-fixed-variant": "#00513a",
+            "primary-fixed-dim": "#9fd2b2",
+            "on-surface-variant": "#50505a",
+            "surface-dim": "#dbdad6",
+            "on-tertiary": "#ffffff",
+            "on-primary-fixed": "#002111",
+            "on-secondary-fixed-variant": "#0f5133",
+            "secondary-fixed": "#b0f1c8",
+            "inverse-on-surface": "#f2f1ed",
+            "primary-fixed": "#d7e8ff",
+            "tertiary-fixed-dim": "#73bdff",
+            "on-primary-container": "#93c5a5",
+            "error": "#ba1a1a",
+            "on-error-container": "#93000a",
+            "secondary": "#2c6a4a",
+            "surface-container-high": "#e9e8e4",
+            "surface-variant": "#e3e2df",
+            "secondary-container": "#b0f1c8",
+            "surface-container-low": "#e5e5ea",
+            "on-secondary": "#ffffff",
+            "on-primary": "#ffffff",
+            "inverse-primary": "#9fd2b2",
+            "tertiary-container": "#00553c",
+            "secondary-fixed-dim": "#95d4ad",
+            "on-tertiary-fixed": "#002115",
+            "surface": "#f2f2f7",
+            "tertiary": "#003c29",
+            "on-tertiary-container": "#54cfa0",
+            "primary": "#073c25",
+            "outline-variant": "#c0c9c1",
+            "background": "#faf9f5",
+            "inverse-surface": "#30312e",
+            "surface-container": "#efeeea",
+            "on-secondary-fixed": "#002111",
+            "error-container": "#ffdad6",
+            "on-secondary-container": "#33704f",
+            "tertiary-fixed": "#80f9c8",
+            "primary-container": "#23533a",
+            "surface-bright": "#faf9f5",
+            "on-background": "#1b1c1a",
+            "on-surface": "#1c1c1e",
+            "surface-container-lowest": "#ffffff",
+            "outline": "#717972",
+            "on-primary-fixed-variant": "#1f5037",
+            "surface-container-highest": "#e3e2df"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "fontFamily": {
+            "body-lg": ["Noto Sans", "Noto Sans KR", "sans-serif"],
+            "label-sm": ["Noto Sans", "Noto Sans KR", "sans-serif"],
+            "body-md": ["Noto Sans", "Noto Sans KR", "sans-serif"],
+            "label-lg": ["Noto Sans", "Noto Sans KR", "sans-serif"],
+            "headline-md": ["Noto Sans", "Noto Sans KR", "sans-serif"],
+            "body-sm": ["Noto Sans", "Noto Sans KR", "sans-serif"],
+            "headline-sm": ["Noto Sans", "Noto Sans KR", "sans-serif"],
+            "headline-lg": ["Noto Sans", "Noto Sans KR", "sans-serif"],
+            "label-md": ["Noto Sans", "Noto Sans KR", "sans-serif"]
+          },
+          "fontSize": {
+            "body-lg": ["16px", { "lineHeight": "24px", "letterSpacing": "0em", "fontWeight": "400" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.03em", "fontWeight": "500" }],
+            "body-md": ["14px", { "lineHeight": "21px", "letterSpacing": "0em", "fontWeight": "400" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "500" }],
+            "headline-md": ["22px", { "lineHeight": "30px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "body-sm": ["13px", { "lineHeight": "19px", "letterSpacing": "0.005em", "fontWeight": "400" }],
+            "headline-sm": ["18px", { "lineHeight": "26px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    :root {
+      --ios-blue: #007aff;
+      --ios-blue-label: #005fcc;
+      --ios-blue-soft: #eaf3ff;
+      --ios-ink: #1c1c1e;
+      --ios-secondary: #606068;
+      --ios-track: #e5e5ea;
+      --ios-paper: #fff;
+    }
+
+    .app-sidebar {
+      flex: 1;
+      min-width: 0;
+      height: 354px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      padding: 3px 0;
+      color: var(--ios-ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+    }
+    .app-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .app-header h1 { margin: 0; font-size: 26px; line-height: 1.1; font-weight: 750; letter-spacing: -.05em; white-space: nowrap; }
+    .app-preview { color: var(--ios-secondary); font-size: 11px; font-weight: 600; white-space: nowrap; }
+    .app-sensor, .app-status { padding: 11px 14px; background: var(--ios-paper); border-radius: 17px; }
+    .app-sensor { margin-top: 2px; }
+    .app-sensor-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .app-sensor-heading h2 { font-size: 12px; font-weight: 600; color: var(--ios-secondary); }
+    .app-sensor-heading strong { font-size: 22px; line-height: 1.15; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+    .app-sensor-heading small { color: var(--ios-secondary); font-size: 11px; font-weight: 500; letter-spacing: 0; }
+    .app-trend { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; min-height: 28px; }
+    .app-trend svg { width: 100%; height: 28px; color: var(--ios-blue); }
+    .app-trend small, .app-trend-empty { color: var(--ios-secondary); font-size: 10px; white-space: nowrap; }
+    .app-trend-empty { padding: 5px 0; }
+    #tof-trend[hidden], #tof-empty[hidden], #tof-unit[hidden] { display: none; }
+    .app-status { display: grid; gap: 9px; margin: 0; }
+    .app-target { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--ios-track); }
+    .app-status dt { color: var(--ios-secondary); font-size: 11px; font-weight: 600; }
+    .app-status dd { margin: 0; }
+    .app-detection { padding: 2px 8px; border-radius: 999px; background: var(--ios-blue-soft); color: var(--ios-blue-label); font-size: 11px; font-weight: 650; }
+    .app-detection[data-kind="empty"] { background: #f2f2f7; color: var(--ios-secondary); }
+    .app-phase { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .app-phase dd { color: var(--ios-ink); font-size: 18px; line-height: 1.25; letter-spacing: -.04em; font-weight: 700; }
+    #movement-badge[hidden] { display: none; }
+    .app-scenarios { position: relative; margin-top: auto; }
+    .app-scenarios summary { display: grid; min-height: 44px; place-items: center; border-radius: 12px; list-style: none; background: var(--ios-blue-soft); color: var(--ios-blue-label); font-size: 13px; font-weight: 650; cursor: pointer; }
+    .app-scenarios summary::-webkit-details-marker { display: none; }
+    .app-scene-list { display: grid; gap: 2px; position: absolute; z-index: 2; bottom: calc(100% + 6px); width: 100%; padding: 5px; border: 1px solid var(--ios-track); border-radius: 13px; background: var(--ios-paper); box-shadow: 0 4px 20px #1c1c1e20; }
+    .app-scene-list button { min-height: 38px; padding: 0 8px; border-radius: 8px; text-align: left; color: var(--ios-ink); font-size: 12px; }
+    .app-scene-list button[aria-pressed="true"] { color: var(--ios-blue-label); background: var(--ios-blue-soft); font-weight: 650; }
+    .app-sidebar :focus-visible { outline: 2px solid var(--ios-blue); outline-offset: 2px; }
+    #wet-overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+    #wet-overlay[hidden], #detection-box[hidden], #roller-overlay[hidden] { display: none; }
+    .roller-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .roller-shadow { stroke: #182235; stroke-width: 4.5; opacity: .8; }
+    .roller-trigger { stroke: #83bcff; stroke-width: 2; }
+    .roller-overlay[data-reached="true"] .roller-trigger { stroke: #ff8a80; }
+    .roller-settings { display: grid; grid-template-columns: auto minmax(0, 1fr) 43px; gap: 2px 8px; align-items: center; padding: 0 3px; color: var(--ios-secondary); font-size: 12px; }
+    .roller-settings[hidden] { display: none; }
+    .roller-settings input { min-width: 0; height: 24px; accent-color: var(--ios-blue); }
+    .roller-settings output { text-align: right; font-variant-numeric: tabular-nums; }
+    .roller-actions, .roller-board-status { grid-column: 1 / -1; }
+    .roller-actions { display: flex; justify-content: end; gap: 8px; }
+    .roller-board-status { margin: 0; line-height: 1.35; }
+    .app-header-actions { display: flex; align-items: center; gap: 8px; }
+    .app-settings-toggle { flex: none; min-height: 32px; padding: 0 8px; border-radius: 9px; background: var(--ios-blue-soft); color: var(--ios-blue-label); font-size: 12px; font-weight: 650; white-space: nowrap; }
+    @media (max-width: 800px) {
+      .app-header h1 { font-size: 23px; }
+      .app-preview { font-size: 9px; }
+      .app-header, .app-header-actions { gap: 5px; }
+    }
+    .roller-save { min-height: 30px; padding: 0 4px; color: var(--ios-blue-label); font-weight: 650; }
+    .roller-save:disabled { color: var(--ios-secondary); }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md antialiased selection:bg-primary-fixed selection:text-on-primary-fixed h-screen w-screen overflow-hidden flex items-center justify-center">
+<!-- Native iPhone Landscape Workspace (874x402) -->
+<main class="w-full h-full max-w-[874px] max-h-[402px] px-5 py-4 flex flex-row items-center justify-between gap-4">
+<!-- Left Side: Dominant 4:3 Nicla Camera View (~472x354) -->
+<section class="relative h-[354px] aspect-[4/3] overflow-hidden bg-surface-container-low shrink-0 flex items-center justify-center">
+<img id="camera-image" alt="감지 대상이 없는 바닥 테스트 프레임" class="w-full h-full object-contain select-none" src="iphone-empty.jpg"/>
+<img id="wet-overlay" alt="" src="iphone-wet-area.png" hidden/>
+<!-- Top-Left High-Contrast Direction Badge -->
+<div id="movement-badge" class="absolute top-3 left-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-on-surface/75 backdrop-blur-md text-surface pointer-events-none" hidden>
+<span id="movement-label" class="text-headline-sm font-headline-sm font-bold tracking-tight leading-none"></span>
+</div>
+<!-- Detection box from the recorded frame -->
+<div aria-label="검출된 목표물 영역" class="absolute left-[33.438%] top-[10%] w-[36.562%] h-[53.333%] border-[1.5px] border-tertiary-fixed-dim rounded-sm pointer-events-none transition-opacity duration-150" id="detection-box" hidden></div>
+<svg id="roller-overlay" class="roller-overlay" viewBox="0 0 320 240" aria-hidden="true" hidden>
+  <line class="roller-shadow" x1="0" y1="200" x2="320" y2="200"/>
+  <line class="roller-trigger" x1="0" y1="200" x2="320" y2="200"/>
+</svg>
+</section>
+<aside class="app-sidebar">
+  <header class="app-header">
+    <h1>Rollie Paw</h1>
+    <div class="app-header-actions">
+      <span class="app-preview">시나리오 미리보기</span>
+      <button type="button" class="app-settings-toggle" id="settings-toggle" aria-controls="roller-settings" aria-expanded="false">설정</button>
+    </div>
+  </header>
+
+  <section class="app-sensor" aria-labelledby="tof-title">
+    <div class="app-sensor-heading">
+      <h2 id="tof-title">센서 정면 거리</h2>
+      <strong><span id="tof-value">121</span> <small id="tof-unit">mm</small></strong>
+    </div>
+    <div class="app-trend" id="tof-trend">
+      <svg aria-label="최근 15초 ToF 거리 그래프 예시" role="img" viewBox="0 0 245 36" preserveAspectRatio="none">
+        <line x1="2" x2="242" y1="31" y2="31" stroke="var(--ios-track)"/>
+        <polyline fill="none" points="2,8 22,10 42,7 62,12 82,15 102,13 122,18 142,23 162,21 182,26 202,28 222,27 242,29" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+        <circle cx="242" cy="29" r="2.6" fill="currentColor"/>
+      </svg>
+      <small>최근 15초 예시</small>
+    </div>
+    <p class="app-trend-empty" id="tof-empty" hidden>이 시나리오에는 ToF 기록이 없어요.</p>
+  </section>
+
+  <dl class="app-status" aria-label="감지 및 작업 상태" aria-live="polite">
+    <div class="app-target">
+      <dt>감지 대상</dt>
+      <dd class="app-detection" id="detected-kind" data-kind="empty">없음</dd>
+    </div>
+    <div class="app-phase">
+      <dt>현재 작업</dt>
+      <dd id="phase-title">탐색</dd>
+    </div>
+  </dl>
+
+  <div class="roller-settings" id="roller-settings" role="group" aria-label="롤러 보정" hidden>
+    <label for="roller-angle">각도</label>
+    <input id="roller-angle" type="range" min="-13" max="13" step="1" value="0"/>
+    <output id="roller-angle-value" for="roller-angle">0°</output>
+    <label for="roller-height">높이</label>
+    <input id="roller-height" type="range" min="0" max="239" step="1" value="200"/>
+    <output id="roller-height-value" for="roller-height">200 px</output>
+    <p class="roller-board-status" id="roller-board-status" aria-live="polite"></p>
+    <div class="roller-actions"><button class="roller-save" id="roller-save" type="button">Nicla에 저장</button></div>
+  </div>
+
+  <details class="app-scenarios" id="scenario-panel">
+    <summary>다른 상황 보기</summary>
+    <div class="app-scene-list" role="group" aria-label="미리보기 시나리오">
+      <button type="button" data-scenario="search" aria-pressed="true">감지 없음 · 탐색</button>
+      <button type="button" data-scenario="move" aria-pressed="false">분변 · 이동</button>
+      <button type="button" data-scenario="align" aria-pressed="false">분변 · 정렬</button>
+      <button type="button" data-scenario="contact" aria-pressed="false">분변 · 정지선 도달</button>
+      <button type="button" data-scenario="collect" aria-pressed="false">분변 · 수거</button>
+      <button type="button" data-scenario="wet" aria-pressed="false">소변 · 영역 확인</button>
+    </div>
+  </details>
+</aside>
+</main>
+<script src="roller-preview-edges.js"></script>
+<script>
+    const scenarios = {
+      search: { type: 'empty', title: '탐색' },
+      move: { type: 'stool', image: 'iphone-roller-move.jpg', box: [124, 23, 120, 157], title: '이동', movement: '↑ 전진', tofMm: 129 },
+      align: { type: 'stool', image: 'iphone-roller-approach.jpg', frame: 2728, box: [90, 19, 124, 158], title: '정렬', movement: '← 좌회전', tofMm: 128 },
+      contact: { type: 'stool', image: 'iphone-roller-contact.jpg', frame: 2755, box: [110, 61, 139, 179], title: '이동', movement: '↑ 전진', tofMm: 131 },
+      collect: { type: 'stool', box: [107, 24, 117, 128], title: '수거', movement: '✓ 수거 요청' },
+      wet: { type: 'wet', title: '영역 확인', movement: '■ 정지' },
+    };
+    const targetLabels = { stool: '분변', wet: '소변' };
+    const images = {
+      empty: ['iphone-empty.jpg', '감지 대상이 없는 바닥 테스트 프레임'],
+      stool: ['iphone-camera.jpg', 'Nicla Vision의 분변 모사체 테스트 프레임'],
+      wet: ['iphone-wet.jpg', '소변 모사액과 영역 마스크 예시'],
+    };
+    const buttons = document.querySelectorAll('[data-scenario]');
+    const panel = document.getElementById('scenario-panel');
+    const roller = document.getElementById('roller-overlay');
+    const angleInput = document.getElementById('roller-angle');
+    const heightInput = document.getElementById('roller-height');
+    const saveButton = document.getElementById('roller-save');
+    const settingsToggle = document.getElementById('settings-toggle');
+    const settings = document.getElementById('roller-settings');
+    const boardStatus = document.getElementById('roller-board-status');
+    const halfWidth = 159.5;
+    const bottomRow = 239;
+    const minContactWidth = 6;
+    const calibrationUrl = '/api/roller-calibration';
+    let activeScenario;
+    let boardCalibration;
+    let edited = false;
+    const connectionMessages = {
+      board_unavailable: '롤러 모드가 설치된 Nicla를 USB로 연결해 주세요.',
+      multiple_boards: 'Nicla 한 대만 연결해 주세요.',
+      drive_unreadable: 'Nicla 드라이브를 읽을 수 없어요.',
+      write_failed: 'Nicla 저장에 실패했어요. USB 연결을 확인해 주세요.',
+    };
+
+    async function readBoard() {
+      boardStatus.textContent = 'Nicla 연결 확인 중…';
+      try {
+        const response = await fetch(calibrationUrl, { cache: 'no-store' });
+        if (!response.ok) throw new Error('Calibration server unavailable');
+        const data = await response.json();
+        if (settings.hidden) return;
+        boardStatus.textContent = data.connected ? 'Nicla USB 연결됨' : (connectionMessages[data.error] ?? 'Nicla 연결을 확인해 주세요.');
+        if (data.connected && data.calibration && !edited) {
+          boardCalibration = data.calibration;
+          const [leftX, leftY] = data.calibration.left;
+          const [rightX, rightY] = data.calibration.right;
+          heightInput.min = 0;
+          heightInput.max = bottomRow;
+          heightInput.value = Math.round((leftY + rightY) / 2) - data.calibration.lead_px;
+          angleInput.min = -45;
+          angleInput.max = 45;
+          angleInput.value = Math.round(Math.atan2(rightY - leftY, rightX - leftX) * 180 / Math.PI);
+          showRollerLine();
+        }
+      } catch {
+        boardStatus.textContent = 'Nicla 보정 서버에 연결할 수 없어요.';
+      }
+    }
+
+    settingsToggle.addEventListener('click', () => {
+      settings.hidden = !settings.hidden;
+      settingsToggle.setAttribute('aria-expanded', String(!settings.hidden));
+      settingsToggle.textContent = settings.hidden ? '설정' : '닫기';
+      panel.hidden = !settings.hidden;
+      if (!settings.hidden) {
+        if (!activeScenario.frame) showScenario('align');
+        readBoard();
+      }
+      roller.toggleAttribute('hidden', settings.hidden);
+    });
+
+    function reachesRoller(profiles, leftY, rightY) {
+      return profiles.some(({ x, rows }) => {
+        let run = 0;
+        return rows.some((row, offset) => {
+          const lineY = Math.round(leftY + (x + offset) * (rightY - leftY) / (2 * halfWidth));
+          run = row >= lineY ? run + 1 : 0;
+        return run >= (boardCalibration?.min_span_px ?? minContactWidth);
+        });
+      });
+    }
+
+    function showRollerLine() {
+      const angle = Number(angleInput.value);
+      const height = Number(heightInput.value);
+      const offset = Math.sign(angle) * Math.round(Math.tan(Math.abs(angle) * Math.PI / 180) * halfWidth);
+      const room = Math.min(height, bottomRow - height);
+      const maxAngle = Math.min(45, Math.floor(Math.atan((room + 0.4999) / halfWidth) * 180 / Math.PI));
+      angleInput.min = -maxAngle;
+      angleInput.max = maxAngle;
+      heightInput.min = Math.abs(offset);
+      heightInput.max = bottomRow - Math.abs(offset);
+      let leftY = height - offset;
+      let rightY = height + offset;
+      if (!edited && boardCalibration) {
+        const [[x0, y0], [x1, y1]] = [boardCalibration.left, boardCalibration.right];
+        const slope = (y1 - y0) / (x1 - x0);
+        leftY = y0 - slope * x0 - boardCalibration.lead_px;
+        rightY = y1 + slope * (319 - x1) - boardCalibration.lead_px;
+      }
+      for (const line of roller.querySelectorAll('line')) {
+        line.setAttribute('y1', String(leftY));
+        line.setAttribute('y2', String(rightY));
+      }
+      document.getElementById('roller-angle-value').textContent = `${angle}°`;
+      document.getElementById('roller-height-value').textContent = `${height} px`;
+      if (activeScenario?.frame) {
+        const reached = reachesRoller(rollerPreviewEdges[activeScenario.frame] ?? [], leftY, rightY);
+        roller.dataset.reached = String(reached);
+        document.getElementById('movement-label').textContent = reached ? '■ 정지' : activeScenario.movement;
+        document.getElementById('phase-title').textContent = reached ? '정지선 도달' : activeScenario.title;
+      }
+    }
+
+    for (const input of [angleInput, heightInput]) input.addEventListener('input', () => {
+      edited = true;
+      showRollerLine();
+    });
+    saveButton.addEventListener('click', async () => {
+      const line = roller.querySelector('line');
+      const y1 = Number(line.getAttribute('y1'));
+      const y2 = Number(line.getAttribute('y2'));
+      const calibration = !edited && boardCalibration ? boardCalibration : {
+        version: 1, left: [0, y1], right: [319, y2], lead_px: 0,
+        min_span_px: boardCalibration?.min_span_px ?? minContactWidth,
+      };
+      saveButton.disabled = true;
+      heightInput.disabled = angleInput.disabled = true;
+      boardStatus.textContent = 'Nicla에 저장 중…';
+      try {
+        const response = await fetch(calibrationUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(calibration) });
+        const data = await response.json();
+        if (!data.saved) {
+          boardStatus.textContent = connectionMessages[data.error] ?? 'Nicla에 저장하지 못했어요.';
+          return;
+        }
+        boardCalibration = data.calibration;
+        edited = false;
+        boardStatus.textContent = 'Nicla에 저장됐어요. 안전하게 추출한 뒤 다시 켜면 적용돼요.';
+      } catch {
+        boardStatus.textContent = 'Nicla 보정 서버에 연결할 수 없어요.';
+      } finally {
+        saveButton.disabled = false;
+        heightInput.disabled = angleInput.disabled = false;
+      }
+    });
+
+    function showScenario(name) {
+      const scenario = scenarios[name];
+      activeScenario = scenario;
+      const camera = document.getElementById('camera-image');
+      const [src, alt] = images[scenario.type];
+      camera.src = scenario.image ?? src;
+      camera.alt = alt;
+      const box = document.getElementById('detection-box');
+      box.hidden = !scenario.box;
+      if (scenario.box) {
+        const [x, y, w, h] = scenario.box;
+        Object.assign(box.style, { left: `${100 * x / 320}%`, top: `${100 * y / 240}%`,
+          width: `${100 * w / 320}%`, height: `${100 * h / 240}%` });
+      }
+      roller.toggleAttribute('hidden', settings.hidden || !scenario.frame);
+      document.getElementById('wet-overlay').hidden = scenario.type !== 'wet';
+      const movement = document.getElementById('movement-label');
+      movement.parentElement.hidden = !scenario.movement;
+      movement.textContent = scenario.movement ?? '';
+      const target = document.getElementById('detected-kind');
+      target.textContent = targetLabels[scenario.type] ?? '없음';
+      target.dataset.kind = scenario.type;
+      document.getElementById('phase-title').textContent = scenario.title;
+      const hasTof = Number.isFinite(scenario.tofMm);
+      document.getElementById('tof-value').textContent = scenario.tofMm ?? '—';
+      document.getElementById('tof-unit').hidden = !hasTof;
+      document.getElementById('tof-trend').hidden = !hasTof;
+      document.getElementById('tof-empty').hidden = hasTof;
+      showRollerLine();
+
+      for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.scenario === name));
+    }
+
+    for (const button of buttons) {
+      button.addEventListener('click', () => {
+        showScenario(button.dataset.scenario);
+        panel.open = false;
+        panel.querySelector('summary').focus();
+      });
+    }
+    showScenario('search');
+  </script>
+</body></html>

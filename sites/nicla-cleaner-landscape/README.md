@@ -29,8 +29,16 @@ Open `http://127.0.0.1:4173/?live=1` on the same PC. The native viewer also open
 and supports video recording with `R`. The browser toolbar switches between the
 original picture, the selected target's FOMO cell, and its final ROI box. The
 camera image and command come from the same v3 USB packet.
+The upper-left overlay shows the requested movement, and the side panel shows
+the last 15 seconds of ToF sensor range along the sensor's view.
 If USB disconnects, the dashboard shows a waiting state and retries the same
 port until the camera reconnects.
+
+For a bench check of the roller, run the same command without `--attach`.
+Press `C` in the desktop comparison window and click the height of the roller's
+floor-contact mark in the rightmost image. Use `W` and `S` to move the line vertically and `J` and `L` to adjust the angle.
+The box view in the browser shows the same line across the camera frame. When pixels reach it the line turns red. This mode
+reports the test result without sending movement commands to the UNO.
 
 The UART number is the command Nicla requests from the UNO. `0` requests stop,
 `1` left, `2` right, `3` forward, `4` reverse, and `5` signals alignment for

@@ -16,8 +16,13 @@ import numpy as np
 import serial
 from serial.tools.list_ports import comports
 
+from roller_contact import (RollerThreshold, add_roller_arguments, camera_lab,
+                            draw_roller_threshold, roller_from_args)
+from roller_calibration import CALIBRATION_FILE, load_calibration
+
 
 PROBE = Path(__file__).with_name("board_probe.py")
+REGIONS = Path(__file__).with_name("stool_regions.py")
 BANNER = b"raw REPL; CTRL-B to exit\r\n>"
 STARTUP_PREFIX = b"STOOL PROBE "
 MAGIC = b"NVS3"
@@ -33,9 +38,9 @@ DRIVE_COMMANDS = {
     5: ("ALIGNED", (114, 223, 116), None),
 }
 STAGES = (("fomo", "1  FOMO", (235, 170, 60)),
-          ("color", "2  LAB + limited ROI", (0, 182, 250)),
+          ("color", "2  Connected LAB regions", (0, 182, 250)),
           ("baseline", "3  Original v3 / 3-of-5", (230, 180, 145)),
-          ("confirmed", "4  New final / 3-of-5", (105, 210, 95)))
+          ("confirmed", "4  Merged + smoothed", (105, 210, 95)))
 
 
 def start_probe(port, demo=False):
@@ -49,7 +54,7 @@ def start_probe(port, demo=False):
     port.write(b"\x04")
     if not port.read_until(BANNER, size=8192).endswith(BANNER):
         raise RuntimeError("Nicla did not return to raw REPL after the soft reset.")
-    payload = PROBE.read_bytes().replace(b"\r\n", b"\n")
+    payload = b"\n".join(path.read_bytes().replace(b"\r\n", b"\n") for path in (REGIONS, PROBE))
     if demo:
         payload = b"DEMO = True\n" + payload
     for offset in range(0, len(payload), 128):
@@ -212,7 +217,7 @@ def render_demo(header, frame, recording):
     return record_button(display, recording)
 
 
-def render(header, frame, recording=False):
+def render(header, frame, recording=False, calibrating_roller=False):
     if frame is None:
         frame = np.zeros((240, 320, 3), dtype=np.uint8)
         draw_text(frame, "JPEG unavailable for this frame", 12, 35)
@@ -222,7 +227,7 @@ def render(header, frame, recording=False):
     for key, label, color in STAGES:
         pane = frame.copy()
         if key == "color":
-            passed_ids = {item["id"] for item in header["color"]}
+            passed_ids = {seed for item in header["color"] for seed in item.get("member_ids", [item["id"]])}
             for item in header["fomo"]:
                 if item["id"] not in passed_ids:
                     draw_box(pane, item["fomo_bbox"], (90, 105, 255))
@@ -231,19 +236,21 @@ def render(header, frame, recording=False):
         for item in header[key]:
             x, y, w, h = item["fomo_bbox" if key == "fomo" else "bbox"]
             if key == "color":
-                draw_box(pane, item["roi_initial"], (175, 175, 175))
-                if item["roi"] != item["roi_initial"]:
-                    draw_box(pane, item["roi"], (250, 215, 70))
+                draw_box(pane, item["roi"], (250, 215, 70))
             draw_box(pane, (x, y, w, h), color, 2 if key == "confirmed" else 1)
             cv2.drawMarker(pane, (item["cx"], item["cy"]), color, cv2.MARKER_CROSS, 9, 1)
             score = f"#{item['id']} {item['conf']:.2f}"
-            if key == "color" and "duplicate_of" in item:
-                score += f"  duplicate of #{item['duplicate_of']}"
-            elif key != "fomo":
+            if key in ("color", "confirmed"):
+                score += f"  {len(item.get('member_ids', [item['id']]))} seeds"
+            if key in ("baseline", "confirmed"):
                 score += f"  {item['temporal_hits']}/{item['temporal_window']}"
-            if key == "color" and item.get("growth_blocked"):
-                score += "  ROI limit"
             draw_text(pane, score, x, max(12, y - 4), color, 0.40)
+        if key == "confirmed":
+            if calibrating_roller:
+                cv2.rectangle(pane, (7, 6), (230, 27), (28, 30, 34), -1)
+                draw_text(pane, "Click the floor contact height", 12, 21)
+            elif header.get("roller_contact"):
+                draw_roller_threshold(pane, header["roller_contact"])
         pane = cv2.copyMakeBorder(pane, 28, 0, 0, 0, cv2.BORDER_CONSTANT, value=(29, 31, 34))
         draw_text(pane, f"{label}  ({len(header[key])})", 9, 18, color)
         panes.append(pane)
@@ -257,9 +264,11 @@ def render(header, frame, recording=False):
               f"{'required' if settings['color_required'] else 'optional'}   |   "
               f"Consensus {settings['hits']}/{settings['window']} within {settings['radius_px']} px   |   "
               f"Exposure {settings['exposure_us']} us   |   Gain {settings['gain_db']} dB", 9, y + 19)
-    draw_text(combined, "LAB: gray = initial ROI, cyan = expanded ROI, red = rejected   |   "
+    draw_text(combined, "LAB: cyan = search ROI, red = unmatched seed   |   "
               + f"Detect {header.get('detect_ms', '--')} ms  USB {header.get('usb_ms', '--')} ms",
               9, y + 39, (190, 197, 209))
+    draw_text(combined, "C  height  |  W / S  move  |  J / L  angle  |  P  save",
+              685, y + 39, (190, 197, 209))
     return record_button(combined, recording)
 
 
@@ -316,7 +325,7 @@ class Recording:
             print(f"Saved video, stage data and raw frames: {self.path}", flush=True)
 
 
-def run_viewer(args, log, monitor):
+def run_viewer(args, log, monitor, roller):
     recording = Recording(args.record_dir)
     if not args.attach:
         print("Bench diagnostic only. Turn off the vehicle motor and roller power before running.")
@@ -327,7 +336,7 @@ def run_viewer(args, log, monitor):
                 start_probe(port, demo=args.demo)
             packets = drive_packets(port) if args.attach else None
             count = 0
-            button_clicks = []
+            button_clicks, calibrating_roller = [], False
             if not args.headless:
                 cv2.namedWindow(window, cv2.WINDOW_AUTOSIZE)
 
@@ -341,6 +350,11 @@ def run_viewer(args, log, monitor):
                 count += 1
                 if count == 1:
                     print(json.dumps(header.get("settings", header.get("info", {})), indent=2))
+                if roller is not None and image is not None and not calibrating_roller:
+                    settings = header["settings"]
+                    header["roller_contact"] = roller.evaluate(camera_lab(image), header["confirmed"],
+                                                                settings["region_lab"],
+                                                                min_blob_pixels=settings["min_blob_pixels"])
                 if log:
                     log.write(json.dumps(header) + "\n")
                 if monitor and image is not None:
@@ -348,7 +362,7 @@ def run_viewer(args, log, monitor):
                 if args.headless or count % 10 == 1:
                     print(f"#{header['seq']:05d}  {header['fps']:.1f} fps  {status(header)}", flush=True)
                 if not args.headless:
-                    screen = render(header, image, recording.writer is not None)
+                    screen = render(header, image, recording.writer is not None, calibrating_roller)
                     recording.write(screen, header, jpeg)
                     cv2.imshow(window, screen)
                     key = cv2.waitKey(1) & 0xFF
@@ -357,6 +371,51 @@ def run_viewer(args, log, monitor):
                     h, w = screen.shape[:2]
                     clicked = any(w - 112 <= x <= w - 9 and h - 35 <= y <= h - 9
                                   for x, y in button_clicks)
+                    if not args.attach and not args.demo:
+                        if key == ord("c"):
+                            calibrating_roller = not calibrating_roller
+                            button_clicks.clear()
+                        if calibrating_roller and image is not None:
+                            height, width = image.shape[:2]
+                            for x, y in button_clicks:
+                                if not (3 * width <= x < 4 * width and 28 <= y < 28 + height):
+                                    continue
+                                contact_y = y - 28
+                                lead = min(args.roller_lead_px if roller is None else roller.lead_px, contact_y)
+                                angle = args.roller_line_angle if roller is None else roller.angle
+                                try:
+                                    roller = RollerThreshold.across_frame(width, height, contact_y, angle,
+                                                                         lead, args.roller_min_span_px)
+                                except ValueError as error:
+                                    print(error, flush=True)
+                                else:
+                                    calibrating_roller = False
+                                    print(f"Roller calibration: --roller-line-y {contact_y} "
+                                          f"--roller-line-angle {roller.angle:.2f} --roller-lead-px {lead}", flush=True)
+                                break
+                        if roller is not None and image is not None and key in (ord("j"), ord("l")):
+                            height, width = image.shape[:2]
+                            center_y = round((roller.left[1] + roller.right[1]) / 2)
+                            angle = max(-45, min(45, round(roller.angle) + (1 if key == ord("l") else -1)))
+                            roller = RollerThreshold.across_frame(width, height, center_y, angle,
+                                                                 roller.lead_px, roller.min_span_px)
+                            print(f"--roller-line-y {center_y} --roller-line-angle {roller.angle:.2f} "
+                                  f"--roller-lead-px {roller.lead_px}", flush=True)
+                        if roller is not None and image is not None and key in (ord("w"), ord("s")):
+                            roller = roller.shift_height(-1 if key == ord("w") else 1, image.shape[0])
+                            x1, y1 = roller.left
+                            x2, y2 = roller.right
+                            print(f"--roller-points {x1} {y1} {x2} {y2} --roller-lead-px {roller.lead_px}", flush=True)
+                        if roller is not None and key in (ord("["), ord("]")):
+                            roller = roller.with_lead(roller.lead_px + (1 if key == ord("]") else -1))
+                            print(f"--roller-lead-px {roller.lead_px}", flush=True)
+                        if roller is not None and key == ord("p"):
+                            try:
+                                roller.save(args.roller_calibration)
+                            except OSError as error:
+                                print(f"Could not save roller calibration: {error}", flush=True)
+                            else:
+                                print(f"Roller calibration saved: {args.roller_calibration.resolve()}", flush=True)
                     button_clicks.clear()
                     if key == ord("r") or clicked:
                         if recording.writer is None:
@@ -392,9 +451,22 @@ def main():
     parser.add_argument("--log", type=Path, help="Save JSON Lines telemetry in a new file")
     parser.add_argument("--record-dir", type=Path, default=Path("recordings/nicla-v3"))
     parser.add_argument("--web-port", type=int, help="Serve the landscape dashboard on localhost in attach mode")
+    add_roller_arguments(parser)
+    parser.add_argument("--roller-calibration", type=Path, default=Path(CALIBRATION_FILE),
+                        help="Load at startup and save with P in the comparison view")
     args = parser.parse_args()
-    if args.web_port is not None and (not args.attach or not 1 <= args.web_port <= 65535):
-        parser.error("--web-port requires --attach and a port between 1 and 65535")
+    if args.web_port is not None and (args.demo or not 1 <= args.web_port <= 65535):
+        parser.error("--web-port requires the comparison or attach view and a port between 1 and 65535")
+    try:
+        roller = roller_from_args(args)
+        if roller is None and not (args.demo or args.attach or args.list_ports) and args.roller_calibration.is_file():
+            roller = RollerThreshold(*load_calibration(args.roller_calibration))
+    except (TypeError, KeyError, ValueError, OSError) as error:
+        parser.error(str(error))
+    if (roller is not None or args.roller_line_angle) and (args.attach or args.demo):
+        parser.error("Roller calibration requires the comparison view")
+    if args.headless and roller is None and (args.roller_lead_px or args.roller_line_angle):
+        parser.error("Headless roller calibration requires endpoints")
     if args.list_ports:
         for port in sorted(comports()):
             print(f"{port.device}: {port.description}")
@@ -412,10 +484,10 @@ def main():
         last_error = None
         while True:
             try:
-                run_viewer(args, log, monitor)
+                run_viewer(args, log, monitor, roller)
                 return
             except (serial.SerialException, TimeoutError) as error:
-                if monitor is None or args.frames:
+                if monitor is None or not args.attach or args.frames:
                     raise
                 monitor.clear()
                 if str(error) != last_error:
