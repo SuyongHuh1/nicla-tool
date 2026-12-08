@@ -164,3 +164,25 @@ def test_turn_that_ends_inside_the_tolerance_keeps_going_instead_of_stalling():
     # Close enough to the exit band: it drives forward as before.
     sigs = drive_sequence([((190, 80, 20, 40), 10), ((156, 80, 20, 40), 30)])
     assert sigs[-1] == approach_control.FORWARD
+
+
+def test_reach_check_copies_only_the_band_below_the_line():
+    # A near stool fills much of the frame exactly when it reaches the line.
+    # Copying its whole region (RGB565) needed a 40+ KB block and raised
+    # MemoryError on the board; only the band past the line may be copied.
+    copies = []
+
+    class RecordingFrame(Openmv5Frame):
+        def copy(self, roi):
+            copies.append(roi)
+            return super().copy(roi)
+
+    image = np.full((240, 320, 3), 140, np.uint8)
+    image[60:235, 60:260] = (48, 79, 120)
+    cfg = SimpleNamespace(APPROACH_CONTROL={}, TEMPORAL_WINDOW=5, TEMPORAL_MIN_HITS=3,
+                          TEMPORAL_MAX_DISTANCE_PX=32)
+    drive = RollerDrive(SimpleNamespace(), ((40, 200), (280, 200), 0, 8), cfg, approach_control)
+    assert drive._reached(RecordingFrame(image), (60, 60, 200, 175))
+    (x, y, w, h), = copies
+    assert (y, h) == (200, 35) and w == 200
+    assert w * h * 2 < 16 * 1024

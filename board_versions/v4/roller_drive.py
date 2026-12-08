@@ -1,5 +1,7 @@
 """Optional OpenMV drive mode for a calibrated roller line."""
 
+import gc
+
 from roller_calibration import load_calibration
 from stool_regions import STOOL_REGION_LAB, blob_field, stool_regions
 from tinyml_roi import TemporalConsensus
@@ -54,7 +56,15 @@ class RollerDrive:
 
         lock_x, lock_y = self.controller.pos
         target = min(objects, key=lambda item: (item["cx"] - lock_x) ** 2 + (item["cy"] - lock_y) ** 2)
-        if self._reached(frame, target["region"]):
+        try:
+            reached = self._reached(frame, target["region"])
+        except MemoryError:
+            # Not knowing whether the stool is at the line: hold still this
+            # frame rather than drive on or crash the main loop.
+            gc.collect()
+            self.settled = 0
+            return objects, codes.STOP
+        if reached:
             # An off-center object that has reached the line must not trigger
             # pickup or forward motion, but turn in place toward it: a plain
             # STOP here would hold the vehicle still for good.
@@ -86,17 +96,21 @@ class RollerDrive:
         x0, x1 = max(bx, lx), min(bx + bw - 1, rx)
         if x1 - x0 + 1 < self.min_span or by + bh - 1 < min(ly, ry) - self.lead:
             return False
-        # Crop only the target. Discard the portion on the far side of the
-        # cutoff in the binary crop, so nearby background cannot count alone.
-        mask = frame.copy(roi=region).binary(STOOL_REGION_LAB, to_bitmap=True)
-        for x in range(bw):
-            full_x = x + bx
-            cutoff = bh
-            if x0 <= full_x <= x1:
-                line = round(ly + (full_x - lx) * (ry - ly) / (rx - lx)) - self.lead
-                cutoff = max(0, min(bh, line - by))
-            if cutoff:
-                mask.draw_line((x, 0, x, cutoff - 1), color=0)  # OpenMV 5 needs one tuple
+        # Only the part of the target at or beyond the line can count, so copy
+        # just that band: the columns over the roller, from the highest line
+        # point down to the target's bottom. Copying the whole target made a
+        # near stool (the moment it reaches the line) need a 40+ KB block,
+        # which failed on the board with MemoryError.
+        bottom = by + bh
+        cuts = [max(by, min(bottom, round(ly + (x - lx) * (ry - ly) / (rx - lx)) - self.lead))
+                for x in range(x0, x1 + 1)]
+        top = min(cuts)
+        if top >= bottom:
+            return False
+        mask = frame.copy(roi=(x0, top, x1 - x0 + 1, bottom - top)).binary(STOOL_REGION_LAB, to_bitmap=True)
+        for i, cut in enumerate(cuts):
+            if cut > top:   # clear this column above the line (OpenMV 5 takes one tuple)
+                mask.draw_line((i, 0, i, cut - top - 1), color=0)
         contacts = mask.find_blobs([(1, 1)], x_stride=1, y_stride=1, merge=False,
                                    pixels_threshold=self.min_span, area_threshold=self.min_span)
         return any(blob_field(blob, "w") >= self.min_span for blob in contacts)
