@@ -134,3 +134,33 @@ def test_stool_reaching_the_line_off_centre_turns_toward_it_without_pickup():
     sigs = drive_frames((190, 170, 20, 50), frames=16)
     assert approach_control.FORWARD not in sigs and approach_control.ARRIVED not in sigs
     assert sigs[-1] == approach_control.RIGHT              # not a permanent STOP
+
+
+def drive_sequence(steps):
+    """Run one RollerDrive over (patch, frames) steps; the stool jumps between steps."""
+    model = Model(0, 0)
+    detector = SimpleNamespace(model=model, aliases={}, roi_sizes={"stool": (112, 112)},
+                               default_roi=(112, 112), min_pixels={"stool": 120})
+    cfg = SimpleNamespace(APPROACH_CONTROL={}, TEMPORAL_WINDOW=5, TEMPORAL_MIN_HITS=3,
+                          TEMPORAL_MAX_DISTANCE_PX=32)
+    drive = RollerDrive(detector, ((40, 200), (280, 200), 0, 8), cfg, approach_control)
+    sigs, now = [], 0
+    for (x, y, w, h), frames in steps:
+        model.cx, model.cy = x + w // 2, y + h // 2
+        frame = brown_on_gray(x, y, w, h)
+        for _ in range(frames):
+            sigs.append(drive.step(frame, now)[1])
+            now += 125
+    return sigs
+
+
+def test_turn_that_ends_inside_the_tolerance_keeps_going_instead_of_stalling():
+    # The stool starts 40 px right (the vehicle turns right), then sits 14 px
+    # right: inside x_enter_near (18) but outside the controller's exit band
+    # (9). The controller keeps asking for RIGHT; a STOP here never ends.
+    sigs = drive_sequence([((190, 80, 20, 40), 10), ((164, 80, 20, 40), 30)])
+    assert approach_control.RIGHT in sigs[10:]
+    assert set(sigs[-10:]) != {approach_control.STOP}
+    # Close enough to the exit band: it drives forward as before.
+    sigs = drive_sequence([((190, 80, 20, 40), 10), ((156, 80, 20, 40), 30)])
+    assert sigs[-1] == approach_control.FORWARD

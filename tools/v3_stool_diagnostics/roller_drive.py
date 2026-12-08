@@ -66,9 +66,14 @@ class RollerDrive:
             return objects, codes.ARRIVED if self.settled >= self.arrive_frames else codes.STOP
 
         self.settled = 0
+        command = codes.LEFT if target["cx"] < width / 2 else codes.RIGHT
         if abs(target["cx"] - width / 2) > self.lateral:
-            command = codes.LEFT if target["cx"] < width / 2 else codes.RIGHT
             return objects, direction if direction == command else codes.STOP
+        # Inside the tolerance the controller keeps a turn going until its
+        # narrower exit band (x_exit_ratio). Follow that turn: a STOP here
+        # leaves the vehicle still while the controller waits for it forever.
+        if direction == command:
+            return objects, direction
         if target["near_edge_visible"] and direction not in (codes.LEFT, codes.RIGHT):
             return objects, codes.FORWARD
         return objects, codes.STOP
