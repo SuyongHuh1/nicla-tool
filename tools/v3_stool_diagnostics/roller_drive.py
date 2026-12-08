@@ -91,7 +91,7 @@ class RollerDrive:
                 line = round(ly + (full_x - lx) * (ry - ly) / (rx - lx)) - self.lead
                 cutoff = max(0, min(bh, line - by))
             if cutoff:
-                mask.draw_line(x, 0, x, cutoff - 1, color=0)
+                mask.draw_line((x, 0, x, cutoff - 1), color=0)  # OpenMV 5 needs one tuple
         contacts = mask.find_blobs([(1, 1)], x_stride=1, y_stride=1, merge=False,
                                    pixels_threshold=self.min_span, area_threshold=self.min_span)
         return any(blob_field(blob, "w") >= self.min_span for blob in contacts)

@@ -30,7 +30,12 @@ class Bitmap:
     def __init__(self, mask):
         self.mask = mask.copy()
 
-    def draw_line(self, x0, y0, x1, y1, color=1):
+    def draw_line(self, line, *rest, color=1):
+        # OpenMV 5.0.1 takes the coordinates only as one tuple; separate ints
+        # raise "object 'int' isn't a tuple or list" on the board.
+        if not isinstance(line, tuple) or rest:
+            raise TypeError("object 'int' isn't a tuple or list")
+        x0, y0, x1, y1 = line
         assert x0 == x1, "roller_drive only draws vertical cut lines"
         self.mask[y0:y1 + 1, x0] = bool(color)
 
