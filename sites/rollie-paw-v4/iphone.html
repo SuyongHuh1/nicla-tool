@@ -4,97 +4,7 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>Rollie Paw · iPhone 가로형</title>
-<link href="https://fonts.googleapis.com" rel="preconnect"/>
-<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&amp;family=Noto+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
-<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-<script id="tailwind-config">
-    tailwind.config = {
-      darkMode: "class",
-      theme: {
-        extend: {
-          "colors": {
-            "surface-tint": "#38684d",
-            "on-error": "#ffffff",
-            "on-tertiary-fixed-variant": "#00513a",
-            "primary-fixed-dim": "#9fd2b2",
-            "on-surface-variant": "#50505a",
-            "surface-dim": "#dbdad6",
-            "on-tertiary": "#ffffff",
-            "on-primary-fixed": "#002111",
-            "on-secondary-fixed-variant": "#0f5133",
-            "secondary-fixed": "#b0f1c8",
-            "inverse-on-surface": "#f2f1ed",
-            "primary-fixed": "#d7e8ff",
-            "tertiary-fixed-dim": "#73bdff",
-            "on-primary-container": "#93c5a5",
-            "error": "#ba1a1a",
-            "on-error-container": "#93000a",
-            "secondary": "#2c6a4a",
-            "surface-container-high": "#e9e8e4",
-            "surface-variant": "#e3e2df",
-            "secondary-container": "#b0f1c8",
-            "surface-container-low": "#e5e5ea",
-            "on-secondary": "#ffffff",
-            "on-primary": "#ffffff",
-            "inverse-primary": "#9fd2b2",
-            "tertiary-container": "#00553c",
-            "secondary-fixed-dim": "#95d4ad",
-            "on-tertiary-fixed": "#002115",
-            "surface": "#f2f2f7",
-            "tertiary": "#003c29",
-            "on-tertiary-container": "#54cfa0",
-            "primary": "#073c25",
-            "outline-variant": "#c0c9c1",
-            "background": "#faf9f5",
-            "inverse-surface": "#30312e",
-            "surface-container": "#efeeea",
-            "on-secondary-fixed": "#002111",
-            "error-container": "#ffdad6",
-            "on-secondary-container": "#33704f",
-            "tertiary-fixed": "#80f9c8",
-            "primary-container": "#23533a",
-            "surface-bright": "#faf9f5",
-            "on-background": "#1b1c1a",
-            "on-surface": "#1c1c1e",
-            "surface-container-lowest": "#ffffff",
-            "outline": "#717972",
-            "on-primary-fixed-variant": "#1f5037",
-            "surface-container-highest": "#e3e2df"
-          },
-          "borderRadius": {
-            "DEFAULT": "0.25rem",
-            "lg": "0.5rem",
-            "xl": "0.75rem",
-            "full": "9999px"
-          },
-          "fontFamily": {
-            "body-lg": ["Noto Sans", "Noto Sans KR", "sans-serif"],
-            "label-sm": ["Noto Sans", "Noto Sans KR", "sans-serif"],
-            "body-md": ["Noto Sans", "Noto Sans KR", "sans-serif"],
-            "label-lg": ["Noto Sans", "Noto Sans KR", "sans-serif"],
-            "headline-md": ["Noto Sans", "Noto Sans KR", "sans-serif"],
-            "body-sm": ["Noto Sans", "Noto Sans KR", "sans-serif"],
-            "headline-sm": ["Noto Sans", "Noto Sans KR", "sans-serif"],
-            "headline-lg": ["Noto Sans", "Noto Sans KR", "sans-serif"],
-            "label-md": ["Noto Sans", "Noto Sans KR", "sans-serif"]
-          },
-          "fontSize": {
-            "body-lg": ["16px", { "lineHeight": "24px", "letterSpacing": "0em", "fontWeight": "400" }],
-            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.03em", "fontWeight": "500" }],
-            "body-md": ["14px", { "lineHeight": "21px", "letterSpacing": "0em", "fontWeight": "400" }],
-            "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "500" }],
-            "headline-md": ["22px", { "lineHeight": "30px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
-            "body-sm": ["13px", { "lineHeight": "19px", "letterSpacing": "0.005em", "fontWeight": "400" }],
-            "headline-sm": ["18px", { "lineHeight": "26px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
-            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
-            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "500" }]
-          }
-        }
-      }
-    }
-  </script>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'"/>
 <style>
     :root {
       --ios-blue: #007aff;
@@ -106,16 +16,69 @@
       --ios-paper: #fff;
     }
 
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    h1, h2, p, dl, dd { margin: 0; }
+    button { font: inherit; border: 0; color: inherit; cursor: pointer; }
+    .app-scene-list button, .roller-save { background: transparent; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #f2f2f7;
+      color: #1c1c1e;
+      font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .app-layout {
+      --camera-height: min(354px, max(0px, calc(100dvh - 32px)));
+      width: min(100%, 874px);
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 16px 20px;
+    }
+    .app-camera {
+      position: relative;
+      width: min(calc(var(--camera-height) * 4 / 3), 66%);
+      flex: none;
+      aspect-ratio: 4 / 3;
+      overflow: hidden;
+      background: var(--ios-track);
+    }
+    #camera-image { display: block; width: 100%; height: 100%; object-fit: contain; user-select: none; }
+    #movement-badge {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      display: inline-flex;
+      align-items: center;
+      padding: 6px 12px;
+      border-radius: 12px;
+      background: #1c1c1ecc;
+      backdrop-filter: blur(8px);
+      color: #f2f2f7;
+      font-size: 18px;
+      line-height: 1;
+      font-weight: 700;
+      pointer-events: none;
+    }
+    #detection-box { position: absolute; border: 1.5px solid #73bdff; border-radius: 2px; pointer-events: none; }
+    @media (max-width: 630px) {
+      .app-layout { flex-direction: column; }
+      .app-camera, .app-sidebar { width: min(100%, 472px); }
+    }
+
     .app-sidebar {
       flex: 1;
       min-width: 0;
-      height: 354px;
+      min-height: max(265px, var(--camera-height));
       display: flex;
       flex-direction: column;
       gap: 9px;
       padding: 3px 0;
       color: var(--ios-ink);
-      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
     }
     .app-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .app-header h1 { margin: 0; font-size: 26px; line-height: 1.1; font-weight: 750; letter-spacing: -.05em; white-space: nowrap; }
@@ -163,27 +126,27 @@
     .app-header-actions { display: flex; align-items: center; gap: 8px; }
     .app-settings-toggle { flex: none; min-height: 32px; padding: 0 8px; border-radius: 9px; background: var(--ios-blue-soft); color: var(--ios-blue-label); font-size: 12px; font-weight: 650; white-space: nowrap; }
     @media (max-width: 800px) {
+      .app-preview { display: none; }
       .app-header h1 { font-size: 23px; }
-      .app-preview { font-size: 9px; }
       .app-header, .app-header-actions { gap: 5px; }
     }
     .roller-save { min-height: 30px; padding: 0 4px; color: var(--ios-blue-label); font-weight: 650; }
     .roller-save:disabled { color: var(--ios-secondary); }
   </style>
 </head>
-<body class="bg-surface text-on-surface font-body-md antialiased selection:bg-primary-fixed selection:text-on-primary-fixed h-screen w-screen overflow-hidden flex items-center justify-center">
+<body>
 <!-- Native iPhone Landscape Workspace (874x402) -->
-<main class="w-full h-full max-w-[874px] max-h-[402px] px-5 py-4 flex flex-row items-center justify-between gap-4">
+<main class="app-layout">
 <!-- Left Side: Dominant 4:3 Nicla Camera View (~472x354) -->
-<section class="relative h-[354px] aspect-[4/3] overflow-hidden bg-surface-container-low shrink-0 flex items-center justify-center">
-<img id="camera-image" alt="감지 대상이 없는 바닥 테스트 프레임" class="w-full h-full object-contain select-none" src="iphone-empty.jpg"/>
+<section class="app-camera">
+<img id="camera-image" alt="감지 대상이 없는 바닥 테스트 프레임" src="iphone-empty.jpg"/>
 <img id="wet-overlay" alt="" src="iphone-wet-area.png" hidden/>
 <!-- Top-Left High-Contrast Direction Badge -->
-<div id="movement-badge" class="absolute top-3 left-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-on-surface/75 backdrop-blur-md text-surface pointer-events-none" hidden>
-<span id="movement-label" class="text-headline-sm font-headline-sm font-bold tracking-tight leading-none"></span>
+<div id="movement-badge" hidden>
+<span id="movement-label"></span>
 </div>
 <!-- Detection box from the recorded frame -->
-<div aria-label="검출된 목표물 영역" class="absolute left-[33.438%] top-[10%] w-[36.562%] h-[53.333%] border-[1.5px] border-tertiary-fixed-dim rounded-sm pointer-events-none transition-opacity duration-150" id="detection-box" hidden></div>
+<div aria-label="검출된 목표물 영역" id="detection-box" hidden></div>
 <svg id="roller-overlay" class="roller-overlay" viewBox="0 0 320 240" aria-hidden="true" hidden>
   <line class="roller-shadow" x1="0" y1="200" x2="320" y2="200"/>
   <line class="roller-trigger" x1="0" y1="200" x2="320" y2="200"/>

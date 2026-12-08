@@ -10,11 +10,13 @@ from pathlib import Path
 import string
 from tempfile import NamedTemporaryFile
 from threading import Lock
+import webbrowser
 
 from roller_calibration import CALIBRATION_FILE, decode_calibration
 
 
 CALIBRATION_ROUTE = "/api/roller-calibration"
+DEFAULT_PREVIEW_DIR = Path(__file__).resolve().parents[2] / "sites" / "rollie-paw-v4"
 
 
 def windows_drive_roots():
@@ -138,12 +140,14 @@ def make_handler(preview_dir, get_roots=windows_drive_roots):
     return Handler
 
 
-def main():
+def main(*, open_browser=False, default_port=4180):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--preview-dir", type=Path, required=True)
-    parser.add_argument("--port", type=int, default=4180)
+    parser.add_argument("--preview-dir", type=Path, default=DEFAULT_PREVIEW_DIR)
+    parser.add_argument("--port", type=int, default=default_port, help="Local port (0 picks a free port)")
     parser.add_argument("--board-drive", type=Path, help="Use only this drive, e.g. D:\\")
     args = parser.parse_args()
+    if not 0 <= args.port <= 65535:
+        parser.error("--port must be between 0 and 65535")
     if not (args.preview_dir / "iphone.html").is_file():
         parser.error("Select the preview directory containing iphone.html")
     get_roots = windows_drive_roots
@@ -153,8 +157,19 @@ def main():
             parser.error("--board-drive must be a mounted drive root")
         get_roots = lambda: [root for root in windows_drive_roots() if root == board_drive]
     with ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(args.preview_dir, get_roots)) as server:
-        print(f"Rollie Paw http://127.0.0.1:{server.server_port}/iphone.html", flush=True)
-        server.serve_forever()
+        url = f"http://127.0.0.1:{server.server_port}/iphone.html"
+        print(f"Rollie Paw {url}", flush=True)
+        if open_browser:
+            try:
+                opened = webbrowser.open(url)
+            except (OSError, webbrowser.Error):
+                opened = False
+            if not opened:
+                print("Open the address above in your browser.", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
 
 
 if __name__ == "__main__":

@@ -11,13 +11,17 @@
 
 ## UI 열기
 
-저장소 루트에서 실행한다. Windows PowerShell에서는 `python` 대신 `py`를 사용할 수 있다.
+ZIP을 풀고 `run_rollie_paw.py`가 있는 폴더에서 실행한다. Python 3.10 이상이 설치된 PC에서 패키지 설치 없이 실행할 수 있다.
 
 ```powershell
-python tools/v3_stool_diagnostics/calibration_server.py --preview-dir sites/rollie-paw-v4
+py .\run_rollie_paw.py
 ```
 
-[Rollie Paw 미리보기](http://127.0.0.1:4180/iphone.html)의 **다른 상황 보기**에서 녹화 시나리오를 바꾼다. **설정**에서는 샘플 프레임의 롤러 기준선과 도달 판정이 높이·각도 변경에 따라 바뀐다. **Nicla에 저장**은 실제 v4 보드의 USB 드라이브에 설정을 기록한다. 자동 저장은 Windows에서 지원한다.
+기본 브라우저가 자동으로 열린다. macOS/Linux에서는 `python3 run_rollie_paw.py`를 사용한다. 화면, 이미지, 설정 인터페이스는 인터넷 연결 없이 동작한다. 브라우저가 자동으로 열리지 않으면 터미널에 출력된 `127.0.0.1` 주소를 연다. 종료할 때는 터미널에서 `Ctrl+C`를 누른다.
+
+**다른 상황 보기**에서 녹화 시나리오를 바꾼다. **설정**에서는 샘플 프레임의 롤러 기준선과 도달 판정이 높이·각도 변경에 따라 바뀐다. **Nicla에 저장**은 실제 v4 보드의 USB 드라이브에 설정을 기록한다. 자동 저장은 Windows에서 지원한다.
+
+[AI 및 개발자용 인수인계](AI_HANDOFF.md)에 실행 경로, 데이터 흐름, 검증 명령을 정리했다.
 
 실시간 USB 영상으로 보정할 때는 모터 전원을 끄고 [진단 뷰어](../../tools/v3_stool_diagnostics/README.md)를 연다. `C`로 높이를 잡고, `W` / `S`로 위아래, `J` / `L`로 각도를 조정한다. `[` / `]`로 정지 신호를 앞당길 수 있고, `P`로 실측한 값을 `roller_calibration.json`에 저장한다.
 

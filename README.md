@@ -4,6 +4,8 @@
 
 [v4 설치·검증 안내](docs/v4/README.md) · [Nicla 보드 파일](board_versions/v4) · [Rollie Paw UI](sites/rollie-paw-v4)
 
+ZIP을 푼 루트에서 `py .\run_rollie_paw.py`를 실행하면 브라우저에서 오프라인 미리보기가 열린다. [AI 및 개발자용 인수인계](docs/v4/AI_HANDOFF.md)
+
 Arduino Nicla Vision에서 FOMO로 분변 중심을 찾고, ROI의 LAB 색상 보정으로 청소 영역을 추정하는 프로젝트.
 현재 기준은 분변 전용 v1 모델이다. 노트북 뷰어와 재현용 학습·평가 도구를 제공하며,
 모바일 청소 UI는 실제 보드 연결 전의 시뮬레이션이다.
