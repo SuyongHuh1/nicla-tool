@@ -8,7 +8,29 @@
 2. **Nicla Vision** — 기존 v4가 설치됐다면 [roller_drive.py](../../board_versions/v4/roller_drive.py)만 보드 루트에서 교체한다. 처음 설치할 때는 [v4 보드 폴더](../../board_versions/v4)의 `.py`, `labels.txt`, `.tflite`를 함께 복사한다. 장착 위치가 같으면 기존 `roller_calibration.json`을 사용한다. 카메라나 롤러 위치가 달라졌으면 [보정 절차](../../docs/v4/README.md#ui-열기)를 따라 다시 저장한다. 파일 복사 후 보드 USB 드라이브를 안전하게 추출하고 재시작한다.
 3. **연결** — 기존 주행 링크는 Nicla TX(PB9, 보드의 SDA 표기) → UNO A0, GND ↔ GND, UART 9600이다. 영상과 작업 상태를 PC에서 함께 보려면 두 보드를 PC에 각각 USB로도 연결한다.
 
-## 실시간 UI 실행
+## FOMO와 LAB 라이브 진단
+
+**검출이 어느 단계에서 빠지는지 확인할 때** 사용한다. 화면은 왼쪽부터 **FOMO 후보와 신뢰도 → LAB 색상·ROI → 기존 v3의 고정 ROI·3/5 결과 → 중복 후보를 합치고 스무딩한 최종 박스**를 보여준다.
+
+바퀴와 롤러의 모터 전원을 끄고 Nicla Vision을 PC에 USB로 연결한다. OpenMV IDE와 실시간 주행 뷰어를 닫은 뒤, ZIP을 푼 폴더 또는 저장소 루트에서 아래 명령을 실행한다. `COM4`는 목록에 나온 Nicla 포트로 바꾼다.
+
+```powershell
+py -m pip install -r tools/v3_stool_diagnostics/requirements.txt
+py tools/v3_stool_diagnostics/viewer.py --list-ports
+py tools/v3_stool_diagnostics/viewer.py --port COM4
+```
+
+진단은 Nicla의 RAM에서 실행되며 UNO로 이동 명령을 보내지 않는다. `Q` 또는 `Esc`로 닫고, 설치된 주행 프로그램을 다시 실행하려면 모터 전원을 끈 상태에서 Nicla를 리셋한다.
+
+### 진단 녹화
+
+1. 진단 창에서 `R`을 누르거나 **RECORD (R)** 버튼을 클릭한다.
+2. 다시 `R`을 누르거나 **STOP (R)** 버튼을 클릭하면 저장된다.
+3. 저장소 루트의 `recordings/nicla-v3/`에서 네 칸이 담긴 영상(`.mp4` 또는 `.avi`), 프레임별 검출 로그(`.jsonl`), 박스를 그리기 전 카메라 JPEG(`_raw.zip`)를 확인한다. 저장 폴더는 `--record-dir 경로`로 바꿀 수 있다.
+
+[화면 읽는 법 및 녹화 재검증](../../tools/v3_stool_diagnostics/README.md#화면-읽는-법)
+
+## 실시간 주행 UI 실행
 
 벤치 테스트에서는 모터 전원을 끈다. Arduino 시리얼 모니터를 닫고 저장소 루트에서 실행한다. 예시의 `COM4`는 Nicla, `COM5`는 UNO의 USB 포트다.
 
