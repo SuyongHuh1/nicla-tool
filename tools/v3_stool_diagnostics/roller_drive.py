@@ -1,7 +1,7 @@
 """Optional OpenMV drive mode for a calibrated roller line."""
 
 from roller_calibration import load_calibration
-from stool_regions import STOOL_REGION_LAB, stool_regions
+from stool_regions import STOOL_REGION_LAB, blob_field, stool_regions
 from tinyml_roi import TemporalConsensus
 
 
@@ -55,11 +55,13 @@ class RollerDrive:
         lock_x, lock_y = self.controller.pos
         target = min(objects, key=lambda item: (item["cx"] - lock_x) ** 2 + (item["cy"] - lock_y) ** 2)
         if self._reached(frame, target["region"]):
-            # Stop before checking lateral alignment. An off-center object
-            # that has reached the line still must not trigger pickup.
+            # An off-center object that has reached the line must not trigger
+            # pickup or forward motion, but turn in place toward it: a plain
+            # STOP here would hold the vehicle still for good.
             if abs(target["cx"] - width / 2) > self.lateral:
                 self.settled = 0
-                return objects, codes.STOP
+                command = codes.LEFT if target["cx"] < width / 2 else codes.RIGHT
+                return objects, direction if direction == command else codes.STOP
             self.settled += 1
             return objects, codes.ARRIVED if self.settled >= self.arrive_frames else codes.STOP
 
@@ -92,4 +94,4 @@ class RollerDrive:
                 mask.draw_line(x, 0, x, cutoff - 1, color=0)
         contacts = mask.find_blobs([(1, 1)], x_stride=1, y_stride=1, merge=False,
                                    pixels_threshold=self.min_span, area_threshold=self.min_span)
-        return any(blob.w() >= self.min_span for blob in contacts)
+        return any(blob_field(blob, "w") >= self.min_span for blob in contacts)

@@ -3,6 +3,19 @@
 from tinyml_roi import center_roi, padded_rect
 
 
+def blob_field(blob, name):
+    """Blob field on any firmware: OpenMV 4.x and the PC replay use methods
+    (blob.pixels()), OpenMV 5.x uses plain values (blob.pixels)."""
+    value = getattr(blob, name)
+    return value() if callable(value) else value
+
+
+def blob_rect(blob):
+    if hasattr(blob, "rect"):
+        return tuple(int(v) for v in blob_field(blob, "rect"))
+    return tuple(int(blob_field(blob, n)) for n in ("x", "y", "w", "h"))
+
+
 # OpenMV LAB. The lower B bound rejects neutral floor/shadow pixels, and
 # the higher L ceiling covers lit ends of the brown test pieces.
 STOOL_REGION_LAB = ((8, 57, -8, 35, 8, 45),)
@@ -53,9 +66,10 @@ def _assigned_components(frame, thresholds, minimum, roi, seeds, max_area):
                              area_threshold=minimum, merge=False)
     components = []
     for blob in blobs:
-        rect = tuple(blob.rect())
+        rect = blob_rect(blob)
         if rect[2] * rect[3] <= max_area:
-            components.append((rect, int(blob.pixels()), [], (blob.cx(), blob.cy())))
+            components.append((rect, int(blob_field(blob, "pixels")), [],
+                               (blob_field(blob, "cx"), blob_field(blob, "cy"))))
 
     for seed in seeds:
         sx, sy, sw, sh = seed['fomo_bbox']
