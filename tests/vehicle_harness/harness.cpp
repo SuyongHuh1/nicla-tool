@@ -27,6 +27,7 @@ HarnessSerial Serial1;
 #include "../../vehicle/motor_drive/motor_drive.ino"
 
 static int wheel(int en, int a, int b) {
+  if (!g_pin[STBY_PIN]) return 0;          // TB6612 in standby: no wheel moves
   int dir = g_pin[a] - g_pin[b];
   return dir * g_pwm[en];
 }
@@ -50,6 +51,8 @@ void veh_loop(unsigned long now) { g_now = now; loop(); }
 int veh_left() { return wheel(ENA, IN1, IN2); }
 int veh_right() { return wheel(ENB, IN3, IN4); }
 int veh_state() { return (int)state; }
-int veh_roller() { return g_pin[ROLLER_PIN]; }
+int veh_roller() {   // BLC-20R4 runs with speed > 0 and the brake released
+  return g_pwm[ROLLER_PWM] > 0 && g_pin[ROLLER_BRAKE] != (BRAKE_ON_LEVEL ? 1 : 0);
+}
 int veh_attempts() { return attempts; }
 }
