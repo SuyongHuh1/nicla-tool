@@ -6,4 +6,4 @@
 
 ![RollyPawly v9.3의 닫힌 상태와 열린 상태](./01-assembly-comparison.png)
 
-SHA-256 $sha
+SHA-256 b60783f745ab7b79e4f974b8c7fe4f4e0f4e927af7729059bf4a4ab43ebdb9d8
