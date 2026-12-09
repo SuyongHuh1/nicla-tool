@@ -3,8 +3,11 @@
 Goal: bring the centre of ONE chosen stool detection to a fixed target point
 at the bottom-centre of the camera image.
 
-    0 = stop (target reached, nothing locked, or lost)
+    0 = stop (nothing locked, acquiring, lost, or briefly between moves)
     1 = left        2 = right        3 = forward        4 = backward
+    5 = arrived: the locked object has sat inside the target tolerance for
+        ARRIVE_FRAMES consecutive tracked frames.  Only 5 may start a pickup;
+        0 never means "arrived", so losing the object can't trigger one.
 
 Detections flicker, so this module never maps "the current frame" straight to
 a signal.  Four layers sit between the detector and the output:
@@ -30,9 +33,9 @@ Pure Python without CPython-only helpers: runs on OpenMV MicroPython and is
 testable on a PC.  Pass board time (time.ticks_ms()) as now_ms.
 """
 
-STOP, LEFT, RIGHT, FORWARD, BACKWARD = 0, 1, 2, 3, 4
+STOP, LEFT, RIGHT, FORWARD, BACKWARD, ARRIVED = 0, 1, 2, 3, 4, 5
 SIGNAL_NAMES = {STOP: "stop", LEFT: "left", RIGHT: "right",
-                FORWARD: "forward", BACKWARD: "backward"}
+                FORWARD: "forward", BACKWARD: "backward", ARRIVED: "arrived"}
 _OPPOSITE = {LEFT: RIGHT, RIGHT: LEFT, FORWARD: BACKWARD, BACKWARD: FORWARD}
 
 # Default tuning for a 320x240 (QVGA) frame.  All pixel values scale with the
@@ -60,6 +63,8 @@ DEFAULTS = {
     "confirm_frames": 2,         # frames a new signal must be requested
     "min_hold_ms": 200,          # minimum time a signal is kept
     "reverse_via_stop": True,
+    # Arrival
+    "arrive_frames": 3,          # tracked frames inside tolerance before 5
 }
 
 
@@ -111,10 +116,12 @@ class ApproachController:
         self.acq_n = 0
         self.desired = STOP
         self.reason = "reset"
+        self.settled_n = 0            # consecutive tracked frames inside tolerance
+        self.output = STOP            # what update() last returned (0..5)
 
     def status(self):
         """Small dict for the stream header / viewer."""
-        out = {"sig": self.signal, "name": SIGNAL_NAMES[self.signal],
+        out = {"sig": self.output, "name": SIGNAL_NAMES[self.output],
                "phase": self.phase, "reason": self.reason,
                "target": [int(self.target[0]), int(self.target[1])],
                "x_tol": int(self._x_enter(self.pos[1]) if self.pos else self._px("x_enter_near")),
@@ -127,6 +134,21 @@ class ApproachController:
 
     # ------------------------------------------------------------- main step
     def update(self, detections, now_ms):
+        """Return the signal for this frame (0..5)."""
+        sig = self._step(detections, now_ms)
+        if self.phase == "coast" and self.output == ARRIVED:
+            return ARRIVED            # one dropped frame must not break an arrival
+        settled =(sig == STOP and self.phase == "track"
+                   and self.desired == STOP and self.pending is None)
+        self.settled_n = self.settled_n + 1 if settled else 0
+        if self.settled_n >= self.cfg["arrive_frames"]:
+            self.output = ARRIVED
+            self.reason = "arrived"
+        else:
+            self.output = sig
+        return self.output
+
+    def _step(self, detections, now_ms):
         cands = []
         for d in detections or []:
             if d.get("cls") in self.cfg["target_classes"]:
@@ -246,7 +268,7 @@ class ApproachController:
         self.desired = want
         if want == self.signal:
             self.pending, self.pending_n = None, 0
-            self.reason = "arrived" if want == STOP else "hold"
+            self.reason = "in tolerance" if want == STOP else "hold"
             return self.signal
 
         if want == self.pending:
