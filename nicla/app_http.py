@@ -7,7 +7,13 @@
 #   GET /                 -> app.html from the board drive (if copied there)
 #   GET /api/status       -> JSON: latest detections, vehicle signal, ToF, events
 #   GET /api/snapshot.jpg -> JPEG of the most recent frame
-#   GET /api/event.jpg    -> JPEG saved when the vehicle last reached a target
+#   GET /api/events       -> confirmed events (newest last) with their status
+#   GET /api/event.jpg    -> JPEG of the newest event when it was confirmed
+#   GET /api/event_after.jpg -> JPEG once that stool stayed gone (after pickup)
+#
+# An event is written only after CONFIRM_FRAMES consecutive arrived frames with
+# a confident, steady detection (see the settings below), so one false
+# detection cannot create a health record.
 #
 # Every response carries Access-Control-Allow-Origin: * so an app page opened
 # from another origin (a laptop file, a dev server) can also read it.
@@ -39,6 +45,18 @@ MAX_EVENTS = 20
 ARRIVED = 5
 CHUNK = 1024
 
+# --- event confirmation (false-positive guard) -------------------------------
+# Detections already pass the temporal filter (3 of 5 frames) and the vehicle
+# only sends 5 after the target sat in the goal zone for 3 tracked frames.  A
+# record is written only after all of these also hold:
+CONFIRM_FRAMES = 5       # consecutive frames: signal 5 + stool seen
+CONFIRM_MIN_CONF = 0.70  # every one of those frames at or above this confidence
+CONFIRM_MAX_JUMP = 24    # px; the stool centre may not jump between frames
+CLEAR_FRAMES = 15        # after a record: frames with no stool -> "cleared" + after photo
+OPEN_TIMEOUT_MS = 60000  # still visible this long after the record -> "not_cleared"
+REOPEN_MS = 8000         # confirmed again this soon after "cleared" -> same stool (retry), no new record
+
+
 _CORS = ("Access-Control-Allow-Origin: *\r\n"
          "Access-Control-Allow-Methods: GET, OPTIONS\r\n"
          "Access-Control-Allow-Headers: *\r\n"
@@ -53,6 +71,13 @@ def _ticks():
         return int(time.time() * 1000)
 
 
+def _elapsed(now, then):
+    try:
+        return time.ticks_diff(now, then)     # wraps correctly on the board
+    except AttributeError:
+        return now - then
+
+
 class AppHTTP:
     def __init__(self, net, port=APP_PORT):
         self.net = net
@@ -60,11 +85,16 @@ class AppHTTP:
         self.srv = None
         self.poller = None
         self.status = {"ready": False}
-        self.events = []             # newest last: {"id","ms","cls","conf","area_px","tof_mm"}
-        self.event_jpg = None
+        self.events = []             # newest last, see _open_event()
+        self.event_jpg = None        # photo of the newest event when it was confirmed
+        self.after_jpg = None        # photo once the newest event was cleared
         self.event_id = 0
-        self.prev_signal = None
         self.requests = 0
+        # confirmation state: "idle" -> "confirming" -> "open" -> "idle"
+        self.phase = "idle"
+        self.hits = []               # per-frame (conf, cx, cy, area) while confirming
+        self.missing = 0             # frames without stool while an event is open
+        self.opened_ms = 0
 
     # ------------------------------------------------------------- server
     def _open(self):
@@ -104,20 +134,87 @@ class AppHTTP:
                       "grade": best.get("grade") if best else None},
             "urine": {"count": len(urine) if urine else None,
                       "area_px": sum(d.get("px", 0) for d in urine) if urine else None},
-            "events": len(self.events), "last_event": self.events[-1] if self.events else None,
+            "events": len(self.events),
         }
-        if signal == ARRIVED and self.prev_signal != ARRIVED and best is not None:
-            self.event_id += 1
-            ev = {"id": self.event_id, "ms": _ticks(), "cls": best.get("cls"),
-                  "conf": best.get("conf"), "area_px": area, "tof_mm": tof_mm}
-            self.events.append(ev)
-            if len(self.events) > MAX_EVENTS:
-                self.events.pop(0)
-            try:
-                self.event_jpg = bytes(camlib.jpeg_bytes(img, EVENT_Q))
-            except Exception as e:
-                print("# app event jpeg failed:", e)
-        self.prev_signal = signal
+        self._confirm(img, signal, best, area, tof_mm)
+        self.status["last_event"] = self.events[-1] if self.events else None
+        self.status["confirm"] = {"phase": self.phase, "hits": len(self.hits),
+                                  "need": CONFIRM_FRAMES}
+
+    def _center(self, d):
+        if "cx" in d:
+            return d["cx"], d["cy"]
+        bb = d.get("bbox") or [0, 0, 0, 0]
+        return bb[0] + bb[2] // 2, bb[1] + bb[3] // 2
+
+    def _jpeg(self, img):
+        try:
+            return bytes(camlib.jpeg_bytes(img, EVENT_Q))
+        except Exception as e:
+            print("# app event jpeg failed:", e)
+            return None
+
+    def _confirm(self, img, signal, best, area, tof_mm):
+        now = _ticks()
+        if self.phase == "open":
+            ev = self.events[-1]
+            if best is None:
+                self.missing += 1
+                if self.missing >= CLEAR_FRAMES:      # stool gone and stays gone
+                    ev["status"] = "cleared"
+                    ev["cleared_ms"] = now
+                    self.after_jpg = self._jpeg(img)
+                    self.phase = "idle"
+            else:
+                self.missing = 0
+                if _elapsed(now, self.opened_ms) > OPEN_TIMEOUT_MS:
+                    ev["status"] = "not_cleared"      # retries failed or the vehicle gave up
+                    self.phase = "idle"
+            return
+        ok = (signal == ARRIVED and best is not None
+              and (best.get("conf") or 0) >= CONFIRM_MIN_CONF)
+        if ok and self.hits:
+            cx, cy = self._center(best)
+            px, py = self.hits[-1][1], self.hits[-1][2]
+            ok = abs(cx - px) <= CONFIRM_MAX_JUMP and abs(cy - py) <= CONFIRM_MAX_JUMP
+        if not ok:
+            self.hits = []                            # any break starts the count again
+            self.phase = "idle"
+            return
+        cx, cy = self._center(best)
+        self.hits.append((best.get("conf") or 0, cx, cy, area))
+        self.phase = "confirming"
+        if len(self.hits) >= CONFIRM_FRAMES:
+            self._open_event(img, best, tof_mm, now)
+
+    def _open_event(self, img, best, tof_mm, now):
+        confs = [h[0] for h in self.hits]
+        last = self.events[-1] if self.events else None
+        if (last is not None and last["status"] == "cleared"
+                and _elapsed(now, last["cleared_ms"]) < REOPEN_MS):
+            # the "cleared" stool was only hidden (roller pass, retry): reopen it
+            last["status"] = "confirmed"
+            last["retries"] = last.get("retries", 0) + 1
+            del last["cleared_ms"]
+            self.after_jpg = None
+            self.hits = []
+            self.missing = 0
+            self.phase = "open"
+            return
+        self.event_id += 1
+        ev = {"id": self.event_id, "ms": now, "cls": best.get("cls"),
+              "conf": round(sum(confs) / len(confs), 3), "conf_min": round(min(confs), 3),
+              "frames": len(self.hits), "area_px": self.hits[-1][3], "tof_mm": tof_mm,
+              "status": "confirmed", "retries": 0}
+        self.events.append(ev)
+        if len(self.events) > MAX_EVENTS:
+            self.events.pop(0)
+        self.event_jpg = self._jpeg(img)
+        self.after_jpg = None
+        self.hits = []
+        self.missing = 0
+        self.opened_ms = now
+        self.phase = "open"
 
     # ------------------------------------------------------------- requests
     def poll(self, img):
@@ -149,11 +246,12 @@ class AppHTTP:
             elif path == "/api/snapshot.jpg":
                 jpg = bytes(camlib.jpeg_bytes(img, SNAPSHOT_Q))
                 self._send(client, "200 OK", "image/jpeg", jpg)
-            elif path == "/api/event.jpg":
-                if self.event_jpg:
-                    self._send(client, "200 OK", "image/jpeg", self.event_jpg)
+            elif path in ("/api/event.jpg", "/api/event_after.jpg"):
+                jpg = self.event_jpg if path == "/api/event.jpg" else self.after_jpg
+                if jpg:
+                    self._send(client, "200 OK", "image/jpeg", jpg)
                 else:
-                    self._send(client, "404 Not Found", "text/plain", b"no event yet")
+                    self._send(client, "404 Not Found", "text/plain", b"no photo yet")
             elif path in ("/", "/index.html", "/app.html"):
                 self._send_file(client, APP_FILE)
             else:

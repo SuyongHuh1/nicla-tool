@@ -108,7 +108,7 @@ input[type=text],input[type=password],input[type=url],select,textarea{width:100%
  <div class="row"><div class="ttl">Nicla Vision 연결</div><span class="pill n" id="linkPill"><span class="dot" id="linkDot"></span> 연결 안 됨</span></div>
  <div class="f"><label for="niclaUrl">Nicla 주소 (Wi-Fi)</label><input type="url" id="niclaUrl" placeholder="http://192.168.0.23:8080" inputmode="url"></div>
  <div class="btns"><button class="btn" id="connectBtn">연결</button><button class="btn ghost" id="snapBtn" disabled>현재 화면 기록</button></div>
- <label class="chk"><input type="checkbox" id="autoImport" checked> 차량이 분변에 도착하면 사진을 자동으로 기록</label>
+ <label class="chk"><input type="checkbox" id="autoImport" checked> 차량이 도착해 연속으로 확인된 분변만 자동 기록</label>
  <div class="msg" id="linkMsg">Nicla와 같은 Wi-Fi(휴대폰 핫스팟 등)에 연결한 뒤 주소를 넣으세요.</div>
  <img class="hero" id="liveImg" alt="Nicla 실시간 화면" hidden>
  <div class="live" id="liveStats"></div>
@@ -211,7 +211,8 @@ const fileUrl=f=>new Promise((ok,no)=>{const r=new FileReader();r.onerror=no;r.o
 const blobUrl=b=>fileUrl(b);
 const scoreTone=s=>s>=5||s<=1?'w':s===4?'w':'';
 const scoreLab=s=>s==null?'–':s<=1?'딱딱함':s<=3?'정상':s===4?'약간 무름':s<=6?'무름':'물변';
-function recWarn(r){return r.kind==='stool'&&((r.score&&(r.score>=5||r.score<=1))||isWarn(COLORS,r.color)||(r.flags&&r.flags.length))}
+const isStool=r=>r.kind==='stool'&&!r.review;
+function recWarn(r){return isStool(r)&&((r.score&&(r.score>=5||r.score<=1))||isWarn(COLORS,r.color)||(r.flags&&r.flags.length))}
 
 // ---------------- render
 function render(){
@@ -219,12 +220,12 @@ function render(){
  $('#todayRange').textContent='00:00 – '+hm(now);
  $('#demoNote').style.display=recs.some(r=>r.demo)?'block':'none';
  $('#aiPill').textContent=set.key?'AI 판정 켜짐':'AI 꺼짐';$('#aiPill').className='pill '+(set.key?'':'b');
- const all=sorted(),last=all.find(r=>r.kind==='stool')||all[0];
+ const all=sorted(),last=all.find(isStool)||all[0];
  $('#latest').innerHTML=last?`<div class="row"><div><div class="lbl">최근 기록 · ${esc(hm(last.t))} · ${esc(last.place)}</div><div class="ttl">${last.kind==='stool'?'대변':'소변'} 1건 ${last.src==='nicla'?'자동 기록':'기록'}</div></div><span class="pill">${last.after?'수거 완료':'기록됨'}</span></div>
  ${last.img?`<img class="hero" src="${last.img}" alt="최근 사진">`:''}
  <div class="two"><div class="slot"><i>수거 전</i>${last.img?`<img src="${last.img}" alt="">`:'사진 없음'}</div><div class="slot"><i>수거 후</i>${last.after?`<img src="${last.after}" alt="">`:'사진 없음'}</div></div>`:'<div class="empty">아직 기록이 없어요. 사진을 올려 보세요.</div>';
  // health indicators of latest stool
- const st=all.find(r=>r.kind==='stool');
+ const st=all.find(isStool);
  if(st){const s=st.score,fl=st.flags||[];
   $('#health').innerHTML=`<div class="row"><div class="ttl">건강 지표</div><span class="pill ${recWarn(st)?'w':''}">${recWarn(st)?'주의':'정상 범위'}</span></div>
   <div class="ind"><span>굳기</span><div><b>${s?s+' / 7 · '+scoreLab(s):'–'}</b><div class="scale">${[1,2,3,4,5,6,7].map(i=>`<div class="${i===s?(scoreTone(s)?'hi':'on'):(i===2||i===3?'n':'')}"></div>`).join('')}</div></div><span class="pill ${scoreTone(s)}">${s?(scoreTone(s)?'주의':'정상'):'–'}</span></div>
@@ -235,29 +236,29 @@ function render(){
   <div class="src">${st.src==='ai'||st.ai?'AI 판정 · '+esc(st.model||''):st.src==='nicla'?'Nicla 자동 기록 · 지표는 직접 입력':'직접 입력'}${st.ai?' — '+esc(st.ai):''}</div>`;
  }else $('#health').innerHTML='<div class="ttl">건강 지표</div><div class="empty">대변 기록이 생기면 표시돼요.</div>';
  const td=all.filter(r=>dkey(r.t)===dkey(now));
- $('#todayStats').innerHTML=`<div class="m"><b>${td.filter(r=>r.kind==='stool').length}회</b><i>대변</i></div><div class="m"><b>${td.filter(r=>r.kind==='urine').length}회</b><i>소변 감지</i></div><div class="m"><b>${td.filter(r=>r.after).length}회</b><i>수거 사진</i></div>`;
+ $('#todayStats').innerHTML=`<div class="m"><b>${td.filter(isStool).length}회</b><i>대변</i></div><div class="m"><b>${td.filter(r=>r.kind==='urine').length}회</b><i>소변 감지</i></div><div class="m"><b>${td.filter(r=>r.after).length}회</b><i>수거 사진</i></div>`;
  // chart
  const days=[];for(let i=6;i>=0;i--){const d=new Date(now);d.setDate(d.getDate()-i);days.push(d)}
  const y=v=>v/7*100;
- $('#chart').innerHTML=`<div class="band" style="bottom:${y(1.5)}%;height:${y(2)}%"></div>`+days.map(d=>{const v=recs.filter(r=>r.kind==='stool'&&r.score&&dkey(r.t)===dkey(d));if(!v.length)return'<div class="c"></div>';const a=v.reduce((p,r)=>p+r.score,0)/v.length;return`<div class="c"><span>${a.toFixed(1).replace('.0','')}</span><div class="${a>=4.5||a<1.5?'h':''}" style="height:${y(a)}%"></div></div>`}).join('');
+ $('#chart').innerHTML=`<div class="band" style="bottom:${y(1.5)}%;height:${y(2)}%"></div>`+days.map(d=>{const v=recs.filter(r=>isStool(r)&&r.score&&dkey(r.t)===dkey(d));if(!v.length)return'<div class="c"></div>';const a=v.reduce((p,r)=>p+r.score,0)/v.length;return`<div class="c"><span>${a.toFixed(1).replace('.0','')}</span><div class="${a>=4.5||a<1.5?'h':''}" style="height:${y(a)}%"></div></div>`}).join('');
  $('#days').innerHTML=days.map((d,i)=>`<span>${i===6?'오늘':WD[d.getDay()]}</span>`).join('');
  // 7-day indicator summary
- const wk=recs.filter(r=>r.kind==='stool'&&r.t>Date.now()-7*864e5),n=wk.length;
+ const wk=recs.filter(r=>isStool(r)&&r.t>Date.now()-7*864e5),n=wk.length;
  $('#sumN').textContent='최근 7일 대변 '+n+'회';
  const pct=f=>n?Math.round(wk.filter(f).length/n*100):0;
  const rows=[['굳기 정상(2–3)',pct(r=>r.score>=2&&r.score<=3),0],['색 정상',pct(r=>r.color&&!isWarn(COLORS,r.color)),0],['형태 유지',pct(r=>r.shape==='log'||r.shape==='pieces'),0],['무른 변(5+)',pct(r=>r.score>=5),1],['이상 징후',pct(r=>r.flags&&r.flags.length),1]];
  $('#bars').innerHTML=n?rows.map(([l,p,w])=>`<div class="br"><span>${l}</span><div class="tr"><div class="${w?'w':''}" style="width:${p}%"></div></div><b>${p}%</b></div>`).join(''):'<div class="empty">최근 7일 대변 기록이 없어요.</div>';
  // alert
- let streak=0,max=0;days.forEach(d=>{const v=recs.filter(r=>r.kind==='stool'&&r.score&&dkey(r.t)===dkey(d));const a=v.length?v.reduce((p,r)=>p+r.score,0)/v.length:0;streak=a>=4.5?streak+1:0;max=Math.max(max,streak)});
+ let streak=0,max=0;days.forEach(d=>{const v=recs.filter(r=>isStool(r)&&r.score&&dkey(r.t)===dkey(d));const a=v.length?v.reduce((p,r)=>p+r.score,0)/v.length:0;streak=a>=4.5?streak+1:0;max=Math.max(max,streak)});
  const red=wk.filter(r=>['black','red','pale'].includes(r.color)||(r.flags||[]).includes('blood'));
  $('#alertBox').innerHTML=(max>=2?`<div class="card alert"><div class="row"><div class="ttl" style="color:var(--warn)">무른 변 ${max}일 연속 기록</div><span class="pill w">주의</span></div><p class="lbl" style="margin:6px 0 0">계속되거나 기력 저하·구토가 함께 보이면 동물병원 상담을 권장해요.</p></div>`:'')+(red.length?`<div class="card alert"><div class="row"><div class="ttl" style="color:var(--warn)">색·혈흔 주의 ${red.length}건</div><span class="pill w">확인</span></div><p class="lbl" style="margin:6px 0 0">검은색·붉은빛·회백색 변이나 혈흔은 반복되면 동물병원에 사진과 함께 알려 주세요.</p></div>`:'');
  $('#count').textContent=all.length+'건';
  $('#timeline').innerHTML=all.length?all.map(r=>`<div class="li">${r.img?`<img class="th" src="${r.img}" alt="">`:`<div class="th">${r.kind==='urine'?'<svg width="22" height="22" viewBox="0 0 24 24" fill="#5b9bd5"><path d="M12 2s7 8 7 13a7 7 0 0 1-14 0c0-5 7-13 7-13z"/></svg>':'<svg width="22" height="22" viewBox="0 0 24 24" fill="#A3C1AF"><circle cx="12" cy="12" r="8"/></svg>'}</div>`}
- <div class="t"><b>${r.kind==='stool'?'대변':'소변 · 젖은 바닥'}${r.after?' · 수거 완료':''}${r.src==='ai'?' · AI':r.src==='nicla'?' · Nicla':''}</b><i>${esc(dkey(r.t)===dkey(now)?'오늘':(new Date(r.t).getMonth()+1)+'/'+new Date(r.t).getDate())} ${esc(hm(r.t))} · ${esc(r.place)}${r.score?' · 굳기 '+r.score:''}${r.color?' · '+esc(lab(COLORS,r.color)):''}${r.memo?' · '+esc(r.memo):''}${r.demo?' · 예시':''}</i></div>
- ${r.kind==='stool'&&r.score?`<span class="pill ${recWarn(r)?'w':''}">${recWarn(r)?'주의':'정상'}</span>`:r.kind==='urine'?'<span class="pill b">감지</span>':''}
+ <div class="t"><b>${r.kind==='stool'?'대변':'소변 · 젖은 바닥'}${r.after?' · 수거 완료':''}${r.left?' · 남음':''}${r.src==='ai'?' · AI':r.src==='nicla'?' · Nicla':''}</b><i>${esc(dkey(r.t)===dkey(now)?'오늘':(new Date(r.t).getMonth()+1)+'/'+new Date(r.t).getDate())} ${esc(hm(r.t))} · ${esc(r.place)}${r.score?' · 굳기 '+r.score:''}${r.color?' · '+esc(lab(COLORS,r.color)):''}${r.memo?' · '+esc(r.memo):''}${r.demo?' · 예시':''}</i></div>
+ ${r.review?`<button class="pill w" data-ok="${esc(r.id)}" style="border:0;min-height:32px">확인 필요 · 맞음</button>`:r.kind==='stool'&&r.score?`<span class="pill ${recWarn(r)?'w':''}">${recWarn(r)?'주의':'정상'}</span>`:r.kind==='urine'?'<span class="pill b">감지</span>':''}
  <button class="x" data-del="${esc(r.id)}" aria-label="삭제">✕</button></div>`).join(''):'<div class="empty">기록이 없어요.</div>';
 }
-function avgCount(){const c=Date.now()-7*864e5,v=recs.filter(r=>r.kind==='stool'&&r.t>c).length;return '하루 '+(v/7).toFixed(1)+'회'}
+function avgCount(){const c=Date.now()-7*864e5,v=recs.filter(r=>isStool(r)&&r.t>c).length;return '하루 '+(v/7).toFixed(1)+'회'}
 
 // ---------------- LLM
 const PROMPT=`You are assisting a dog owner's stool log. Look at the floor photo (a low-resolution robot camera image is fine).
@@ -314,12 +315,12 @@ $('#form').addEventListener('submit',e=>{e.preventDefault();const k=getSeg('kind
  recs.push({id:'r'+Date.now(),kind:k,t:Date.now(),score:k==='stool'?+$('#score').value:null,color:k==='stool'?getSeg('color'):null,shape:k==='stool'?getSeg('shape'):null,size:k==='stool'?getSeg('size'):null,flags:k==='stool'?getSeg('flags',true):[],
   place:$('#place').value.trim(),img:draft.img,after:draft.after,memo:$('#memo').value.trim(),src:draft.src,ai:draft.ai,model:draft.model});
  save();$('#sheet').classList.remove('on');go('report');render()});
-$('#timeline').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;recs=recs.filter(r=>r.id!==b.dataset.del);save();render()});
+$('#timeline').addEventListener('click',e=>{const k=e.target.closest('[data-ok]');if(k){const r=recs.find(x=>x.id===k.dataset.ok);if(r){r.review=false;save();render()}return}const b=e.target.closest('[data-del]');if(!b)return;recs=recs.filter(r=>r.id!==b.dataset.del);save();render()});
 $('#clearDemo').addEventListener('click',()=>{recs=recs.filter(r=>!r.demo);save();render()});
 $('#copyBtn').addEventListener('click',async()=>{const t='[RollyPawly 7일 배변 기록]\n'+sorted().filter(r=>r.t>Date.now()-7*864e5).map(r=>`${new Date(r.t).getMonth()+1}/${new Date(r.t).getDate()} ${hm(r.t)} ${r.kind==='stool'?`대변 굳기 ${r.score} · ${lab(COLORS,r.color)} · ${lab(SHAPES,r.shape)} · ${lab(SIZES,r.size)}${r.flags&&r.flags.length?' · '+r.flags.map(f=>lab(FLAGS,f)).join('/'):''}`:'소변'} ${r.place||''} ${r.memo||''}`.trim()).join('\n');try{await navigator.clipboard.writeText(t);$('#copyMsg').textContent='복사했어요.'}catch(err){$('#copyMsg').textContent='복사가 막혀 있어요.'}});
 
 // ---------------- Nicla link (HTTP on the board, port 8080)
-let timer=null,lastEvent=null,lastStatus=null,fails=0;
+let timer=null,lastStatus=null,fails=0;
 const base=()=>set.url.replace(/\/$/,'');
 function linkState(s,msg){$('#linkDot').className='dot '+(s==='ok'?'ok':s==='err'?'err':'');$('#linkPill').lastChild.textContent=s==='ok'?' 연결됨':s==='err'?' 연결 실패':' 연결 안 됨';$('#linkPill').className='pill '+(s==='ok'?'':s==='err'?'w':'n');
  $('#snapBtn').disabled=s!=='ok';if(msg!=null){$('#linkMsg').textContent=msg;$('#linkMsg').className='msg'+(s==='err'?' err':'')}
@@ -328,21 +329,27 @@ const SIG=['정지','왼쪽','오른쪽','직진','후진','도착'];
 async function tick(){
  try{const r=await fetch(base()+'/api/status',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const s=await r.json();lastStatus=s;fails=0;
   linkState('ok','');const st=s.stool||{};
-  $('#liveStats').innerHTML=`<div class="m"><b>${st.count||0}</b><i>분변 검출</i></div><div class="m"><b>${st.conf!=null?Math.round(st.conf*100)+'%':'–'}</b><i>신뢰도</i></div><div class="m"><b>${SIG[s.signal]||'–'}</b><i>차량 신호</i></div><div class="m"><b>${st.area_px!=null?Math.round(st.area_px/(s.w*s.h)*100)+'%':'–'}</b><i>화면 대비 면적</i></div><div class="m"><b>${s.tof_mm!=null?s.tof_mm+'mm':'–'}</b><i>ToF 거리</i></div><div class="m"><b>${s.fps!=null?s.fps:'–'}</b><i>fps</i></div>`;
+  $('#liveStats').innerHTML=`<div class="m"><b>${st.count||0}</b><i>분변 검출</i></div><div class="m"><b>${st.conf!=null?Math.round(st.conf*100)+'%':'–'}</b><i>신뢰도</i></div><div class="m"><b>${SIG[s.signal]||'–'}</b><i>차량 신호</i></div><div class="m"><b>${st.area_px!=null?Math.round(st.area_px/(s.w*s.h)*100)+'%':'–'}</b><i>화면 대비 면적</i></div><div class="m"><b>${s.tof_mm!=null?s.tof_mm+'mm':'–'}</b><i>ToF 거리</i></div><div class="m"><b>${s.confirm?(s.confirm.phase==='open'?'기록됨':s.confirm.hits+'/'+s.confirm.need):'–'}</b><i>기록 확인</i></div>`;
   if(document.querySelector('#v-device.on')){const im=$('#liveImg');im.hidden=false;try{im.src=await blobUrl(await (await fetch(base()+'/api/snapshot.jpg',{cache:'no-store'})).blob())}catch(e){}}
-  const ev=s.last_event;
-  if(ev&&lastEvent!==null&&ev.id!==lastEvent&&set.autoImport)await importEvent(ev);
-  if(lastEvent===null)lastEvent=ev?ev.id:0;else if(ev)lastEvent=ev.id;
+  const ev=s.last_event;if(ev)await syncEvent(ev);
  }catch(e){fails++;linkState('err',netErr(e)+(fails>2?' · 주소와 Wi-Fi를 확인하세요.':''))}
 }
-async function importEvent(ev){
- const img=await shrink(await blobUrl(await (await fetch(base()+'/api/event.jpg',{cache:'no-store'})).blob()));
- const r={id:'n'+Date.now(),kind:'stool',t:Date.now(),score:null,color:null,shape:null,size:null,flags:[],place:'Nicla 자동 기록',img,after:'',memo:`검출 신뢰도 ${Math.round((ev.conf||0)*100)}%`,src:'nicla'};
- if(set.key&&set.autoAi){try{const o=await judge(img);Object.assign(r,{kind:o.kind==='urine'?'urine':'stool',score:o.score,color:o.color,shape:o.shape,size:o.size,flags:o.flags,ai:o.summary,model:set.model,src:'ai'})}catch(e){r.memo+=' · AI 판정 실패'}}
- recs.push(r);save();render();
+const evKey=ev=>ev.id+'@'+ev.ms;
+const img=async path=>shrink(await blobUrl(await (await fetch(base()+path,{cache:'no-store'})).blob()));
+async function syncEvent(ev){
+ const key=evKey(ev);let r=recs.find(x=>x.ev===key);
+ if(!r){if(!set.autoImport)return;
+  r={id:'n'+Date.now(),ev:key,kind:'stool',t:Date.now(),score:null,color:null,shape:null,size:null,flags:[],place:'Nicla 자동 기록',img:await img('/api/event.jpg'),after:'',src:'nicla',
+     memo:`${ev.frames}프레임 연속 확인 · 평균 신뢰도 ${Math.round((ev.conf||0)*100)}%`};
+  if(set.key&&set.autoAi){try{const o=await judge(r.img);Object.assign(r,{score:o.score,color:o.color,shape:o.shape,size:o.size,flags:o.flags,ai:o.summary,model:set.model,src:'ai'});
+    if(o.kind==='urine')r.kind='urine';
+    if(o.kind==='none'){r.review=true;r.memo+=' · AI가 분변을 찾지 못함'}}catch(e){r.memo+=' · AI 판정 실패'}}
+  recs.push(r);save();render()}
+ if(ev.status==='cleared'&&!r.after){try{r.after=await img('/api/event_after.jpg');r.left=false;save();render()}catch(e){}}
+ if(ev.status==='not_cleared'&&!r.left){r.left=true;r.memo+=' · 수거 후에도 남음';save();render()}
 }
 $('#connectBtn').addEventListener('click',()=>{const u=$('#niclaUrl').value.trim();if(!/^https?:\/\//.test(u)){linkState('err','http:// 로 시작하는 주소를 넣어 주세요.');return}
- set.url=u;saveSet();clearInterval(timer);lastEvent=null;linkState('', '연결 중…');tick();timer=setInterval(tick,2000)});
+ set.url=u;saveSet();clearInterval(timer);linkState('', '연결 중…');tick();timer=setInterval(tick,2000)});
 $('#snapBtn').addEventListener('click',async()=>{try{const img=await shrink(await blobUrl(await (await fetch(base()+'/api/snapshot.jpg',{cache:'no-store'})).blob()));openForm(img,'nicla')}catch(e){linkState('err',netErr(e))}});
 $('#autoImport').addEventListener('change',e=>{set.autoImport=e.target.checked;saveSet()});
 
