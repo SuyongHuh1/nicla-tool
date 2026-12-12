@@ -10,6 +10,7 @@
 # Files that must be on the board drive: main.py (this file), camlib.py,
 # nvproto.py, tinyml_roi.py, approach_control.py, detection_config.py,
 # labels.txt and (optional, for the viewer) wifi_config.py.
+# Optional phone app: also copy app_http.py and app.html; open http://<ip>:8080/
 #
 # In auto mode the phase-1 colour detector remains available until a FOMO
 # model is installed.  With a model, FOMO finds stool/urine centres and the
@@ -33,6 +34,11 @@ import detection_config as detection_cfg
 import nvproto
 import tinyml_roi
 import approach_control
+
+try:
+    import app_http          # optional HTTP endpoint for the phone app (port 8080)
+except ImportError:
+    app_http = None
 
 try:
     import wifi_config as cfg
@@ -367,6 +373,7 @@ def run(cam, tof, cam_info, illum, detector, color_detector, temporal_filter, ne
     fps = 0.0
     t_prev = time.ticks_ms()
     detection_signature = None
+    app = app_http.AppHTTP(net) if (app_http and net.enabled) else None
     while True:
         if viewer is None:
             sock = net.accept()
@@ -404,6 +411,11 @@ def run(cam, tof, cam_info, illum, detector, color_detector, temporal_filter, ne
                 vehicle_stop()
             else:
                 vehicle_signal(state["signal"])
+
+        if app is not None:         # phone app over HTTP; idle cost is one poll(0)
+            app.update(img, dets, state["signal"], state["mode"], steer_info,
+                       tof_mm, round(fps, 1), seq)
+            app.poll(img)
 
         if viewer is not None:      # JPEG only when someone is watching
             q = state["jpeg_q"]
