@@ -25,10 +25,15 @@ Arduino Nicla Vision에서 FOMO로 분변 중심을 찾고, ROI의 LAB 색상 �
 | `laptop/` | 노트북용 Python: 측정 기록, 분석, 캘리브레이션, 뷰어, 보드 시뮬레이터 |
 | `vehicle/` | 차량 아두이노: Nicla 신호(0~4)로 접근하고 롤러로 수거하는 [모터 제어](vehicle/README.md) |
 | `tests/` | 보드 모듈을 흉내 내 보드 스크립트까지 PC에서 검증하는 테스트 |
-| `docs/` | [1단계 실험 절차](docs/phase1.md), [준비물](docs/parts.md), [인식 구조](docs/architecture.md), [통신 규약](docs/protocol.md) |
+| `docs/` | [1단계 실험 절차](docs/phase1.md), [준비물](docs/parts.md), [인식 구조](docs/architecture.md), [통신 규약](docs/protocol.md), [배변 리포트 앱](docs/app.md) |
 | `datasets/` | FOMO 데이터와 필요 시 ROI 세그멘테이션 데이터를 준비하는 작업 공간 |
 | `models/` | FOMO 모델 배포 방법과 로컬 모델 보관 위치 |
 | `results/` | 측정 결과 (git에 올림) |
+
+## 배변 리포트 앱
+
+휴대폰에서 `http://<Nicla IP>:8080/`을 열면 차량이 수거한 분변 기록과 건강 지표(굳기·색·형태·양·이상 징후)를 볼 수 있다.
+사진 판정에는 무료 Gemini API 키를 쓸 수 있다. 설치, 사용법, 무료 키 만드는 법은 [docs/app.md](docs/app.md).
 
 ## 빠른 시작 (보드 없이)
 
