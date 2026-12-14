@@ -86,6 +86,7 @@ class Robot:
         self.sender = sender
         # Without the FOMO model (colour-demo fallback) the vehicle never moves.
         self.can_drive = detector.name == "tinyml_roi"
+        self.why_not = ""
         self.temporal = tinyml_roi.TemporalConsensus(
             cfg.TEMPORAL_WINDOW, cfg.TEMPORAL_MIN_HITS, cfg.TEMPORAL_MAX_DISTANCE_PX)
         self.steer = None
@@ -96,7 +97,10 @@ class Robot:
                 self.roller = RollerDrive.load(detector, cfg, approach_control)
             except (ImportError, OSError, ValueError, TypeError, KeyError) as error:
                 print("# Roller calibration unavailable:", error)
+                self.why_not = "roller_calibration.json: %r" % (error,)
                 self.can_drive = False
+        if not self.can_drive and not self.why_not:
+            self.why_not = "FOMO model not loaded"
         self.dets = []          # last frame's targets, for the USB monitor
         self.sig = approach_control.STOP
 
@@ -295,7 +299,18 @@ def log_error(e, in_a_row):
         pass
 
 
+def log_note(text):
+    print("#", text)
+    try:
+        with open(ERROR_LOG, "a") as f:
+            f.write("--- t=%d ms: %s\n" % (time.ticks_ms(), text))
+    except Exception:
+        pass
+
+
 def main():
+    boot = camlib.Led("LED_GREEN")          # green: starting (camera, model)
+    boot.set(True)
     cam = camlib.Camera(FRAMESIZE)          # auto exposure settles here,
     cam.lock()                              # then exposure / gain / white balance stay fixed
     detector = tinyml_roi.create_detector(cfg)
@@ -303,7 +318,11 @@ def main():
     sender = SignalSender(open_uart())
     sender.send(approach_control.STOP, time.ticks_ms(), force=True)
     robot = Robot(detector, sender)
+    boot.set(False)
     led = camlib.Led("LED_BLUE" if robot.can_drive else "LED_RED")
+    if not robot.can_drive:
+        log_note("red LED, not driving. detector: %s / calibration: %s"
+                 % (detector.describe(), robot.why_not))
     led.set(True)
     monitor = UsbMonitor()
     link, app = open_app()
@@ -344,5 +363,18 @@ def main():
         led.set(False)
 
 
+def show_startup_error():
+    """Fast red blink forever: the program stopped, see error_log.txt."""
+    led = camlib.Led("LED_RED")
+    while True:
+        led.toggle()
+        time.sleep_ms(150)
+
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:
+        _logged[0] = 0                      # always record why the program ended
+        log_error(e, 0)
+        show_startup_error()
