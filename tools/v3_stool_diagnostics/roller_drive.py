@@ -8,6 +8,15 @@ from tinyml_roi import TemporalConsensus
 
 
 class RollerDrive:
+    # The stool box centre jitters by about +-10 px between frames. Act on a
+    # lateral change only after it holds for this many frames in a row, so one
+    # jittery frame cannot stop forward driving or break up an arrival.
+    SIDE_CONFIRM = 2
+    # Send LEFT/RIGHT only after the same turn was decided this many frames in
+    # a row (STOP until then): each turn costs the UNO a 120 ms pulse plus a
+    # 450 ms pause, so a one-frame turn makes the vehicle twitch.
+    TURN_CONFIRM = 2
+
     def __init__(self, detector, calibration, cfg, steering):
         self.detector = detector
         self.steering = steering
@@ -19,6 +28,9 @@ class RollerDrive:
         self.arrive_frames = max(2, cfg.APPROACH_CONTROL.get("arrive_frames", steering.DEFAULTS["arrive_frames"]))
         self.settled = 0
         self.controller = None
+        self.side = None             # confirmed lateral position: 0 centred, LEFT or RIGHT
+        self.side_pending, self.side_n = None, 0
+        self.turn_wish, self.turn_n = None, 0
 
     @classmethod
     def load(cls, detector, cfg, steering):
@@ -42,7 +54,7 @@ class RollerDrive:
         objects = self.temporal.update(stool_regions(frame, candidates,
             detector.roi_sizes.get("stool", detector.default_roi), detector.min_pixels.get("stool", 120)))
         if not objects:
-            self.settled = 0
+            self._reset_lateral()
             self.controller.update([], now_ms)
             return objects, codes.STOP
 
@@ -51,7 +63,7 @@ class RollerDrive:
         steering_objects = [dict(item, refined=False) for item in objects]
         direction = self.controller.update(steering_objects, now_ms)
         if self.controller.phase != "track":
-            self.settled = 0
+            self._reset_lateral()
             return objects, codes.STOP
 
         lock_x, lock_y = self.controller.pos
@@ -63,30 +75,61 @@ class RollerDrive:
             # frame rather than drive on or crash the main loop.
             gc.collect()
             self.settled = 0
-            return objects, codes.STOP
+            return objects, self._turn(None)
+        command = codes.LEFT if target["cx"] < width / 2 else codes.RIGHT
+        side = self._confirm_side(command if abs(target["cx"] - width / 2) > self.lateral else 0)
         if reached:
             # An off-center object that has reached the line must not trigger
             # pickup or forward motion, but turn in place toward it: a plain
             # STOP here would hold the vehicle still for good.
-            if abs(target["cx"] - width / 2) > self.lateral:
+            if side:
                 self.settled = 0
-                command = codes.LEFT if target["cx"] < width / 2 else codes.RIGHT
-                return objects, direction if direction == command else codes.STOP
+                return objects, self._turn(direction if direction == side else None)
             self.settled += 1
+            self._turn(None)
             return objects, codes.ARRIVED if self.settled >= self.arrive_frames else codes.STOP
 
         self.settled = 0
-        command = codes.LEFT if target["cx"] < width / 2 else codes.RIGHT
-        if abs(target["cx"] - width / 2) > self.lateral:
-            return objects, direction if direction == command else codes.STOP
+        if side:
+            return objects, self._turn(direction if direction == side else None)
         # Inside the tolerance the controller keeps a turn going until its
         # narrower exit band (x_exit_ratio). Follow that turn: a STOP here
         # leaves the vehicle still while the controller waits for it forever.
         if direction == command:
-            return objects, direction
+            return objects, self._turn(direction)
+        self._turn(None)
         if target["near_edge_visible"] and direction not in (codes.LEFT, codes.RIGHT):
             return objects, codes.FORWARD
         return objects, codes.STOP
+
+    def _reset_lateral(self):
+        self.settled = 0
+        self.side, self.side_pending, self.side_n = None, None, 0
+        self.turn_wish, self.turn_n = None, 0
+
+    def _confirm_side(self, raw):
+        """0 / LEFT / RIGHT, changed only after SIDE_CONFIRM frames in a row agree."""
+        if self.side is None or raw == self.side:
+            self.side, self.side_pending, self.side_n = raw, None, 0
+            return self.side
+        if raw == self.side_pending:
+            self.side_n += 1
+        else:
+            self.side_pending, self.side_n = raw, 1
+        if self.side_n >= self.SIDE_CONFIRM:
+            self.side, self.side_pending, self.side_n = raw, None, 0
+        return self.side
+
+    def _turn(self, command):
+        """Pass LEFT/RIGHT on only after TURN_CONFIRM frames in a row asked for it."""
+        if command is None:
+            self.turn_wish, self.turn_n = None, 0
+            return self.steering.STOP
+        if command == self.turn_wish:
+            self.turn_n += 1
+        else:
+            self.turn_wish, self.turn_n = command, 1
+        return command if self.turn_n >= self.TURN_CONFIRM else self.steering.STOP
 
     def _reached(self, frame, region):
         """Check a connected LAB run at or beyond the angled line inside the target."""

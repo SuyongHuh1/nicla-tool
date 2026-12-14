@@ -186,3 +186,17 @@ def test_reach_check_copies_only_the_band_below_the_line():
     (x, y, w, h), = copies
     assert (y, h) == (200, 35) and w == 200
     assert w * h * 2 < 16 * 1024
+
+
+def test_one_jittery_frame_does_not_interrupt_driving_or_arrival():
+    # The real stool box centre jitters by about +-10 px. One frame past the
+    # 18 px tolerance must not turn FORWARD into STOP, nor ARRIVED into a turn.
+    centred, jitter = (150, 80, 20, 40), (172, 80, 20, 40)            # cx 160 / 182
+    sigs = drive_sequence([(centred, 12), (jitter, 1), (centred, 4)])
+    assert sigs[11:] == [approach_control.FORWARD] * 6
+    at_line, jitter_line = (150, 170, 20, 50), (172, 170, 20, 50)
+    sigs = drive_sequence([(at_line, 12), (jitter_line, 1), (at_line, 3)])
+    assert sigs[11:] == [approach_control.ARRIVED] * 5
+    # A stool that really moved (two frames in a row) is still turned toward.
+    sigs = drive_sequence([(centred, 12), (jitter, 6)])
+    assert approach_control.RIGHT in sigs[12:]
