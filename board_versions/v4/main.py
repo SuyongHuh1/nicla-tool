@@ -204,6 +204,12 @@ class WifiLink:
             else:
                 self.wlan = network.WLAN(network.STA_IF)
                 self.wlan.active(True)
+                # The CYW43 driver starts in power-save: the radio sleeps between
+                # beacons, so pages load slowly or time out. Keep it awake.
+                try:
+                    self.wlan.config(pm=getattr(self.wlan, "PM_NONE", 0xA11140))
+                except Exception as e:
+                    print("# Wi-Fi power-save left on:", e)
                 self.wlan.connect(conf.WIFI_SSID, conf.WIFI_PASS)
                 self.tried_ms = time.ticks_ms()
             self.enabled = True

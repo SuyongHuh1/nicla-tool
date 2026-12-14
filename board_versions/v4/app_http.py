@@ -40,12 +40,14 @@ except ImportError:          # host-side tests inject a stub
 
 APP_PORT = 8080
 APP_FILE = "app.html"
-CLIENT_TIMEOUT_S = 0.3
+CLIENT_TIMEOUT_S = 0.3   # sending a response
+RECV_TIMEOUT_S = 0.08    # waiting for the request line; idle browser preconnects are closed
+MAX_REQ_PER_POLL = 4     # pending connections answered per camera frame
 SNAPSHOT_Q = 40
 EVENT_Q = 60
 MAX_EVENTS = 20
 ARRIVED = 5
-CHUNK = 1024
+CHUNK = 4096
 
 # --- live view (MJPEG) -------------------------------------------------------
 # One viewer at a time; a new /live request replaces the old one.  A live frame
@@ -140,7 +142,7 @@ class AppHTTP:
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         srv.bind(socket.getaddrinfo("0.0.0.0", self.port)[0][-1])
-        srv.listen(2)
+        srv.listen(5)
         self.srv = srv
         self.poller = select.poll()
         self.poller.register(srv, select.POLLIN)
@@ -259,29 +261,38 @@ class AppHTTP:
     def poll(self, img):
         """Serve at most one pending request, then push a live frame if a viewer
         is watching.  Never blocks when idle."""
-        self._serve(img)
+        for _ in range(MAX_REQ_PER_POLL):
+            if not self._serve(img):
+                break
         self._push_live(img)
 
     def _serve(self, img):
+        """Answer one pending connection.  False when nothing was pending."""
         keep = False
         try:
             if self.srv is None and not self._open():
-                return
+                return False
             if not self.poller.poll(0):
-                return
+                return False
             client, _ = self.srv.accept()
         except Exception as e:
             print("# app http error:", e)
-            return
+            return False
         try:
+            client.settimeout(RECV_TIMEOUT_S)
+            try:
+                req = client.recv(1024)
+            except OSError:
+                req = b""            # browser preconnect that sent nothing yet
+            if not req:
+                return True
             client.settimeout(CLIENT_TIMEOUT_S)
-            req = client.recv(1024)
             line = req.split(b"\r\n", 1)[0].decode() if req else ""
             parts = line.split(" ")
             method = parts[0] if parts else ""
             path = parts[1].split("?", 1)[0] if len(parts) > 1 else "/"
             self.requests += 1
-            if method == "OPTIONS":
+            if method == "OPTIONS" or path == "/favicon.ico":
                 self._send(client, "204 No Content", "text/plain", b"")
             elif path == "/api/status":
                 body = json.dumps(self.status).encode()
@@ -315,6 +326,7 @@ class AppHTTP:
                 except Exception:
                     pass
             gc.collect()
+        return True
 
     # ------------------------------------------------------------- live view
     def _start_live(self, client):

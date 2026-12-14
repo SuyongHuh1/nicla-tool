@@ -309,3 +309,43 @@ def test_view_page_is_served():
         stop = True
         th.join(2)
         app.srv.close()
+
+
+def test_sta_turns_wifi_power_save_off():
+    mod, net = load_v4(wifi_mode="sta")
+    mod.open_app()
+    assert net.made[0].configured == {"pm": 0xA11140}
+
+
+def test_idle_preconnect_does_not_block_a_real_request():
+    mod, net = load_v4()
+    link, app = mod.open_app()
+    app.port = free_port()
+    net.made[0].connected = True
+    monitor = types.SimpleNamespace(tof=None)
+    import threading
+    stop = False
+
+    def loop():
+        seq = 0
+        while not stop:
+            mod.app_step(link, app, Img(), robot_with(mod, 0, []), monitor,
+                         int(time.time() * 1000), 8.0, seq)
+            seq += 1
+            time.sleep(0.12)                       # ~8 fps camera loop
+
+    th = threading.Thread(target=loop, daemon=True)
+    th.start()
+    time.sleep(0.2)
+    idle = [socket.create_connection(("127.0.0.1", app.port)) for _ in range(2)]
+    try:
+        t0 = time.time()
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/status" % app.port, timeout=5) as r:
+            assert r.status == 200
+        assert time.time() - t0 < 1.0
+    finally:
+        for s in idle:
+            s.close()
+        stop = True
+        th.join(2)
+        app.srv.close()
