@@ -5,6 +5,8 @@
 
   비전 -> 우노 : Nicla UART4 TX(PB9, 헤더 'SDA' 표기 핀) -> 우노 A0, GND 공통, 9600bps
                 "<숫자>\n" 형식. 값이 바뀌면 즉시, 아니면 100ms마다 재전송.
+                수신 방어: 줄바꿈 사이의 숫자 한 글자만 받음, 4(후진)는 정지로 처리,
+                정지가 아닌 새 명령은 연속 SIG_CONFIRM번 와야 실행 (정지는 즉시)
 
     신호 | Nicla 이름 | 이 보드의 동작
     -----+------------+-------------------------------------------------------
@@ -73,6 +75,10 @@ const long VERIFY_MS        = 1000;  // 이 시간 동안
 const int  VERIFY_SEEN_MIN  = 3;     //   n번 이상 보이면 '아직 남음' -> 재시도
 const int  MAX_ATTEMPTS     = 3;     // 한 배설물당 최대 수거 시도
 const long GIVEUP_CLEAR_MS  = 2000;  // 포기 후 이 시간 동안 안 보이면(사람이 치움) 다시 작동
+
+// 수신 방어 (통신선 잡음이 명령이 되지 않게)
+const bool ALLOW_BACKWARD   = false; // Nicla v4 롤러 모드는 후진(4)을 보내지 않음 -> 4가 오면 잡음으로 보고 정지
+const int  SIG_CONFIRM      = 2;     // 정지가 아닌 새 명령은 같은 값이 연속 n번 와야 실행 (정지는 즉시)
 
 #define VISION_TEST 0                // 1: Nicla 없이 시리얼 모니터에 0~5 입력으로 시험
 // =====================================================================
@@ -172,12 +178,54 @@ void setState(State s) {
 }
 
 // ================= 비전 신호 =================
-// 0~5 숫자로 와도, '0'~'5' 문자로 와도 받아준다. 그 외(줄바꿈, 노이즈)는 무시
+// 시리얼 모니터 입력용: '0'~'5' 문자만 받는다
 bool parseSig(int raw, uint8_t &out) {
-  if (raw >= '0' && raw <= '5') raw -= '0';
-  if (raw < SIG_STOP || raw > SIG_ARRIVED) return false;
-  out = (uint8_t)raw;
+  if (raw < '0' || raw > '5') return false;
+  out = (uint8_t)(raw - '0');
   return true;
+}
+
+// ---- Nicla 수신 방어 (VISION_TEST 0일 때 사용) ----
+// 1) 틀: "\n" 바로 뒤의 숫자 한 글자 + "\n" 만 신호로 인정. 그 외 바이트가 끼면 그 틀은 버림
+//    (값 0x00~0x05 같은 날 바이트는 더 이상 신호가 아님)
+// 2) 후진: ALLOW_BACKWARD가 false면 4는 정지로 바꿈 ('0'과 '4'는 비트 하나 차이)
+// 3) 확인: 정지는 즉시 따르고, 다른 값으로 바꾸는 건 같은 값이 SIG_CONFIRM번 연속 와야 함
+//    확인 중에는 지금까지의 신호를 그대로 유지 (통신은 살아 있는 것으로 침)
+bool frameReady = true;          // 직전 바이트가 줄바꿈이었나 (처음은 true)
+int  frameDigit = -1;            // 틀 안에서 받은 숫자, 없으면 -1
+uint8_t accepted = SIG_STOP;     // 확인된 신호
+uint8_t candidate = SIG_STOP;    // 확인 중인 새 신호
+int  candidateN = 0;
+
+// 바이트 하나를 넣고, 완성된 틀이 있으면 true + 이번에 따를 신호를 out에
+bool feedVision(int c, uint8_t &out) {
+  if (c == '\n') {
+    int d = frameDigit;
+    frameDigit = -1;
+    frameReady = true;
+    if (d < 0) return false;
+    uint8_t v = (uint8_t)d;
+    if (v == SIG_BACKWARD && !ALLOW_BACKWARD) v = SIG_STOP;
+    if (v == SIG_STOP || v == accepted) {
+      accepted = v; candidateN = 0;
+    } else if (v == candidate && candidateN > 0) {
+      if (++candidateN >= SIG_CONFIRM) { accepted = v; candidateN = 0; }
+    } else {
+      candidate = v; candidateN = 1;
+      if (SIG_CONFIRM <= 1) { accepted = v; candidateN = 0; }
+    }
+    out = accepted;
+    return true;
+  }
+  if (c == '\r') return false;                       // CRLF도 허용
+  if (frameReady && frameDigit < 0 && c >= '0' && c <= '5') {
+    frameDigit = c - '0';
+    frameReady = false;
+    return false;
+  }
+  frameDigit = -1;                                   // 틀이 깨짐: 다음 줄바꿈까지 버림
+  frameReady = false;
+  return false;
 }
 
 #if VISION_TEST
@@ -204,7 +252,7 @@ bool readVision(uint8_t &out) {
   bool got = false;
   while (vision.available()) {
     uint8_t v;
-    if (parseSig(vision.read(), v)) { out = v; got = true; }
+    if (feedVision(vision.read(), v)) { out = v; got = true; }
   }
   return got;
 }
