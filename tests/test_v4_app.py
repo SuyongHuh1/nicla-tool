@@ -1,0 +1,226 @@
+"""board_versions/v4/main.py with the phone app attached.
+
+The v4 driving loop must not change when app_http.py / wifi_config.py are on
+the board: the app runs after the frame's UART signal went out, never sends
+on the UART, and any app error only turns the app off.  Board-only modules
+(camera, network) are replaced with small stand-ins; app_http is the real one.
+"""
+import importlib.util
+import json
+import select
+import socket
+import sys
+import time
+import types
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+BOARD = ROOT / "board_versions" / "v4"
+sys.path.insert(0, str(Path(__file__).parent))
+import board_shim  # noqa: F401,E402  (time.ticks_ms / ticks_diff, and poll() on Windows)
+
+JPEG = b"\xff\xd8v4\xff\xd9"
+
+
+class FakeWlan:
+    def __init__(self, mode):
+        self.mode = mode
+        self.connected = mode == "ap"
+        self.connects = []
+        self.configured = None
+
+    def active(self, on):
+        self.on = on
+
+    def connect(self, ssid, key):
+        self.connects.append((ssid, key))
+
+    def config(self, **kw):
+        self.configured = kw
+
+    def isconnected(self):
+        return self.connected
+
+    def ipconfig(self, what):
+        return ("127.0.0.1", "255.255.255.0")
+
+
+class FakeNetwork(types.ModuleType):
+    STA_IF, AP_IF = 0, 1
+
+    def __init__(self):
+        super().__init__("network")
+        self.made = []
+
+    def WLAN(self, iface):
+        w = FakeWlan("ap" if iface == self.AP_IF else "sta")
+        self.made.append(w)
+        return w
+
+
+def load_v4(with_app=True, wifi_mode="sta"):
+    """Import board_versions/v4/main.py as a fresh module with board stand-ins."""
+    for name in ("camlib", "tinyml_roi", "approach_control", "detection_config",
+                 "app_http", "wifi_config", "network", "v4_main"):
+        sys.modules.pop(name, None)
+    cam = types.ModuleType("camlib")
+    cam.jpeg_bytes = lambda img, q=50: bytearray(JPEG)
+    cam.tof_read = lambda tof: 123
+    cam.open_tof = lambda: object()
+    sys.modules["camlib"] = cam
+    sys.modules["tinyml_roi"] = types.ModuleType("tinyml_roi")
+    net = FakeNetwork()
+    sys.modules["network"] = net
+    sys.path.insert(0, str(BOARD))
+    try:
+        if with_app:
+            conf = types.ModuleType("wifi_config")
+            conf.WIFI_MODE, conf.WIFI_SSID, conf.WIFI_PASS = wifi_mode, "hotspot", "pw123456"
+            conf.AP_SSID, conf.AP_PASS = "nicla-cam", "nicla1234"
+            sys.modules["wifi_config"] = conf
+            import app_http
+            app_http.camlib = cam
+        else:
+            sys.modules["app_http"] = None       # "import app_http" -> ImportError
+        spec = importlib.util.spec_from_file_location("v4_main", BOARD / "main.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    finally:
+        sys.path.remove(str(BOARD))
+    return mod, net
+
+
+class Img:
+    def width(self):
+        return 320
+
+    def height(self):
+        return 240
+
+
+class Uart:
+    def __init__(self):
+        self.out = b""
+
+    def write(self, b):
+        self.out += b
+
+
+class Steer:
+    def status(self):
+        return {"phase": "track", "sig": 3}
+
+
+def robot_with(mod, sig, dets):
+    r = types.SimpleNamespace(dets=dets, sig=sig, steer=Steer())
+    return r
+
+
+def v4_stool(conf=0.9):
+    # v4 targets carry a non-JSON "region" object; the app must not choke on it
+    return [{"cls": "stool", "conf": conf, "cx": 160, "cy": 200, "bbox": [140, 180, 40, 40],
+             "px": 900, "region": object()}]
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+def test_without_app_files_driving_code_is_unchanged():
+    mod, _ = load_v4(with_app=False)
+    assert mod.open_app() == (None, None)
+
+
+def test_sta_joins_in_background_and_retries():
+    mod, net = load_v4(wifi_mode="sta")
+    link, app = mod.open_app()
+    assert app is not None and net.made[0].connects == [("hotspot", "pw123456")]
+    link.keep_alive(link.tried_ms + 100)               # too soon: no retry
+    assert len(net.made[0].connects) == 1
+    link.keep_alive(link.tried_ms + link.RETRY_MS + 1)  # still down: retry once
+    assert len(net.made[0].connects) == 2
+    net.made[0].connected = True
+    link.keep_alive(link.tried_ms + 2 * link.RETRY_MS + 2)
+    assert len(net.made[0].connects) == 2               # up: nothing to do
+    assert link.ip == "127.0.0.1"
+
+
+def test_ap_mode_configures_access_point():
+    mod, net = load_v4(wifi_mode="ap")
+    link, app = mod.open_app()
+    assert app is not None and net.made[0].configured == {"ssid": "nicla-cam", "key": "nicla1234"}
+
+
+def test_app_never_touches_the_vehicle_uart():
+    mod, net = load_v4()
+    uart = Uart()
+    sender = mod.SignalSender(uart)
+    link, app = mod.open_app()
+    app.port = free_port()
+    net.made[0].connected = True
+    monitor = types.SimpleNamespace(tof=object())
+    img = Img()
+    expected = b""
+    t = 0
+    for seq, sig in enumerate([0, 3, 3, 1, 3, 5, 5, 5, 5, 5, 5, 0]):
+        sender.send(sig, t)
+        if sender.last_ms == t:
+            expected += b"%d\n" % sig
+        assert mod.app_step(link, app, img, robot_with(mod, sig, v4_stool()), monitor, t, 8.0, seq)
+        t += 150
+    assert uart.out == expected
+    app.srv.close()
+
+
+def test_status_is_served_with_v4_targets():
+    mod, net = load_v4()
+    link, app = mod.open_app()
+    app.port = free_port()
+    net.made[0].connected = True
+    monitor = types.SimpleNamespace(tof=object())
+    img = Img()
+    stop = False
+    import threading
+
+    def loop():
+        seq = 0
+        while not stop:
+            mod.app_step(link, app, img, robot_with(mod, 5, v4_stool()), monitor,
+                         int(time.time() * 1000), 8.0, seq)
+            seq += 1
+            time.sleep(0.01)
+
+    th = threading.Thread(target=loop, daemon=True)
+    th.start()
+    time.sleep(0.3)
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/status" % app.port, timeout=5) as r:
+            s = json.loads(r.read())
+        assert s["signal"] == 5 and s["tof_mm"] == 123 and s["phase"] == "track"
+        assert s["stool"]["count"] == 1 and s["stool"]["area_px"] == 900
+        assert s["confirm"]["phase"] == "open"           # steady arrival -> one record
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/events" % app.port, timeout=5) as r:
+            assert len(json.loads(r.read())) == 1
+    finally:
+        stop = True
+        th.join(2)
+        app.srv.close()
+
+
+def test_an_app_error_turns_only_the_app_off():
+    mod, _ = load_v4()
+    link, app = mod.open_app()
+
+    def boom(*a, **k):
+        raise RuntimeError("socket gone")
+
+    app.update = boom
+    monitor = types.SimpleNamespace(tof=None)
+    assert mod.app_step(link, app, Img(), robot_with(mod, 3, []), monitor, 0, 8.0, 0) is False
