@@ -275,6 +275,26 @@ def open_uart():
         return None
 
 
+MAX_FRAME_ERRORS = 50       # this many failing frames in a row ends the program
+ERROR_LOG = "error_log.txt"
+_logged = [0]
+
+
+def log_error(e, in_a_row):
+    """Print every error; write the first few to error_log.txt on the board drive."""
+    print("# frame error (%d in a row): %r" % (in_a_row, e))
+    if _logged[0] >= 5:
+        return
+    _logged[0] += 1
+    try:
+        import sys
+        with open(ERROR_LOG, "a") as f:
+            f.write("--- t=%d ms, %d in a row\n" % (time.ticks_ms(), in_a_row))
+            sys.print_exception(e, f)
+    except Exception:
+        pass
+
+
 def main():
     cam = camlib.Camera(FRAMESIZE)          # auto exposure settles here,
     cam.lock()                              # then exposure / gain / white balance stay fixed
@@ -289,18 +309,31 @@ def main():
     link, app = open_app()
     print("# running, drive=%s, app=%s" % (robot.can_drive, app is not None))
     n, fps, t_prev = 0, 0.0, time.ticks_ms()
+    errors = 0                              # frames in a row that raised
     try:
         while True:
-            img = cam.snapshot()
-            now = time.ticks_ms()
-            robot.step(img, now)
-            dt = time.ticks_diff(now, t_prev)
-            t_prev = now
-            if dt > 0:
-                fps = 0.8 * fps + 0.2 * (1000.0 / dt)
-            monitor.send(img, robot, now, fps)
-            if app is not None and not app_step(link, app, img, robot, monitor, now, fps, n):
-                app = None
+            try:
+                img = cam.snapshot()
+                now = time.ticks_ms()
+                robot.step(img, now)
+                dt = time.ticks_diff(now, t_prev)
+                t_prev = now
+                if dt > 0:
+                    fps = 0.8 * fps + 0.2 * (1000.0 / dt)
+                monitor.send(img, robot, now, fps)
+                if app is not None and not app_step(link, app, img, robot, monitor, now, fps, n):
+                    app = None
+                errors = 0
+            except Exception as e:
+                # One bad frame (usually MemoryError) must not end the program:
+                # stop the vehicle, note the cause once, and try the next frame.
+                errors += 1
+                sender.send(approach_control.STOP, time.ticks_ms(), force=True)
+                robot.dets, robot.sig = [], approach_control.STOP
+                gc.collect()
+                log_error(e, errors)
+                if errors >= MAX_FRAME_ERRORS:
+                    raise
             n += 1
             if n % LED_EVERY == 0:
                 led.toggle()
