@@ -224,3 +224,88 @@ def test_an_app_error_turns_only_the_app_off():
     app.update = boom
     monitor = types.SimpleNamespace(tof=None)
     assert mod.app_step(link, app, Img(), robot_with(mod, 3, []), monitor, 0, 8.0, 0) is False
+
+
+class DrawImg(Img):
+    def __init__(self):
+        self.drawn = []
+
+    def draw_rectangle(self, *a, **k):
+        self.drawn.append(("rect", a, k.get("color")))
+
+    def draw_string(self, *a, **k):
+        self.drawn.append(("text", a, k.get("color")))
+
+
+def test_live_stream_sends_frames_with_overlay_and_keeps_uart_unchanged():
+    mod, net = load_v4()
+    import app_http
+    uart = Uart()
+    sender = mod.SignalSender(uart)
+    link, app = mod.open_app()
+    app.port = free_port()
+    net.made[0].connected = True
+    monitor = types.SimpleNamespace(tof=None)
+    cands = [{"cls": "stool", "conf": 0.83, "fomo_bbox": [150, 190, 16, 16]}]
+    robot = robot_with(mod, 3, v4_stool())
+    robot.roller = types.SimpleNamespace(candidates=cands)
+    img = DrawImg()
+    mod.app_step(link, app, img, robot, monitor, 0, 8.0, 0)   # opens the server
+    viewer = socket.create_connection(("127.0.0.1", app.port), timeout=5)
+    viewer.sendall(b"GET /live HTTP/1.1\r\nHost: x\r\n\r\n")
+    expected, got, t = b"", b"", 0
+    for seq in range(1, 12):
+        sender.send(3, t)
+        if sender.last_ms == t:
+            expected += b"3\n"
+        assert mod.app_step(link, app, img, robot, monitor, t, 8.0, seq)
+        t += 150
+    viewer.settimeout(1)
+    try:
+        while True:
+            chunk = viewer.recv(65536)
+            if not chunk:
+                break
+            got += chunk
+    except socket.timeout:
+        pass
+    assert b"multipart/x-mixed-replace; boundary=frame" in got
+    assert got.count(b"Content-Type: image/jpeg") >= 4 and JPEG in got
+    colors = {c for kind, _, c in img.drawn if kind == "rect"}
+    assert app_http.CAND_COLOR in colors and app_http.TARGET_COLOR in colors
+    assert uart.out == expected
+    viewer.close()
+    # a viewer that went away is dropped without turning the app off
+    for seq in range(12, 20):
+        assert mod.app_step(link, app, img, robot, monitor, t, 8.0, seq)
+    assert app.live is None
+    app.srv.close()
+
+
+def test_view_page_is_served():
+    mod, net = load_v4()
+    link, app = mod.open_app()
+    app.port = free_port()
+    net.made[0].connected = True
+    monitor = types.SimpleNamespace(tof=None)
+    import threading
+    stop = False
+
+    def loop():
+        seq = 0
+        while not stop:
+            mod.app_step(link, app, Img(), robot_with(mod, 0, []), monitor,
+                         int(time.time() * 1000), 8.0, seq)
+            seq += 1
+            time.sleep(0.01)
+
+    th = threading.Thread(target=loop, daemon=True)
+    th.start()
+    time.sleep(0.2)
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/view" % app.port, timeout=5) as r:
+            assert b"src='/live'" in r.read()
+    finally:
+        stop = True
+        th.join(2)
+        app.srv.close()

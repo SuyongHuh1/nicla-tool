@@ -7,6 +7,8 @@
 #   GET /                 -> app.html from the board drive (if copied there)
 #   GET /api/status       -> JSON: latest detections, vehicle signal, ToF, events
 #   GET /api/snapshot.jpg -> JPEG of the most recent frame
+#   GET /live             -> MJPEG live stream with the detections drawn on it
+#   GET /view             -> small page that shows /live and the vehicle signal
 #   GET /api/events       -> confirmed events (newest last) with their status
 #   GET /api/event.jpg    -> JPEG of the newest event when it was confirmed
 #   GET /api/event_after.jpg -> JPEG once that stool stayed gone (after pickup)
@@ -44,6 +46,36 @@ EVENT_Q = 60
 MAX_EVENTS = 20
 ARRIVED = 5
 CHUNK = 1024
+
+# --- live view (MJPEG) -------------------------------------------------------
+# One viewer at a time; a new /live request replaces the old one.  A live frame
+# is sent after the frame's UART signal went out.  A viewer that does not take
+# a frame within LIVE_TIMEOUT_S is dropped, so a slow phone cannot hold up
+# driving for longer than that.
+LIVE_Q = 35              # JPEG quality of live frames (QVGA ~6-10 KB)
+LIVE_EVERY = 2           # send one live frame every N camera frames
+LIVE_TIMEOUT_S = 0.25
+LIVE_SIG = ("STOP", "LEFT", "RIGHT", "FORWARD", "BACK", "ARRIVED")
+CAND_COLOR = (255, 200, 0)    # FOMO candidate (model only)
+TARGET_COLOR = (0, 255, 0)    # target confirmed by colour + 3 of 5 frames
+TEXT_COLOR = (255, 255, 255)
+_BOUNDARY = "frame"
+
+VIEW_HTML = (
+    "<!doctype html><html><head><meta charset='utf-8'>"
+    "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+    "<title>Nicla live</title></head>"
+    "<body style='margin:0;background:#111;color:#eee;font:15px sans-serif'>"
+    "<img src='/live' alt='live' style='width:100%;max-width:640px;display:block'>"
+    "<p id='s' style='padding:8px 10px;margin:0;font-weight:bold'>connecting...</p>"
+    "<p style='padding:0 10px;margin:0;color:#aaa;font-size:13px'>"
+    "yellow box: model candidate (confidence %) / green box: stool confirmed by colour "
+    "(this is what the vehicle drives to)</p>"
+    "<script>var N=['STOP','LEFT','RIGHT','FORWARD','BACK','ARRIVED'];"
+    "setInterval(function(){fetch('/api/status',{cache:'no-store'}).then(function(r){return r.json()})"
+    ".then(function(s){document.getElementById('s').textContent='signal '+N[s.signal]+"
+    "' | stool '+((s.stool||{}).count||0)+' | '+s.fps+' fps'}).catch(function(){})},1500)"
+    "</script></body></html>")
 
 # --- event confirmation (false-positive guard) -------------------------------
 # Detections already pass the temporal filter (3 of 5 frames) and the vehicle
@@ -95,6 +127,10 @@ class AppHTTP:
         self.hits = []               # per-frame (conf, cx, cy, area) while confirming
         self.missing = 0             # frames without stool while an event is open
         self.opened_ms = 0
+        self.dets = []               # this frame's confirmed targets (live overlay)
+        self.cands = []              # this frame's raw FOMO candidates (live overlay)
+        self.live = None             # socket of the live viewer, if any
+        self.live_n = 0
 
     # ------------------------------------------------------------- server
     def _open(self):
@@ -112,8 +148,11 @@ class AppHTTP:
         return True
 
     # ------------------------------------------------------------- state
-    def update(self, img, dets, signal, mode, steer, tof_mm, fps, seq, illum_led=None):
+    def update(self, img, dets, signal, mode, steer, tof_mm, fps, seq, illum_led=None,
+               cands=None):
         """Record this frame's numbers; save an event when the vehicle arrives."""
+        self.dets = dets or []
+        self.cands = cands or []
         stool = [d for d in dets if d.get("cls") in ("stool", "blob")]
         urine = [d for d in dets if d.get("cls") == "urine"]
         best = max(stool, key=lambda d: d.get("conf", 0)) if stool else None
@@ -218,7 +257,13 @@ class AppHTTP:
 
     # ------------------------------------------------------------- requests
     def poll(self, img):
-        """Serve at most one pending request.  Never blocks when idle."""
+        """Serve at most one pending request, then push a live frame if a viewer
+        is watching.  Never blocks when idle."""
+        self._serve(img)
+        self._push_live(img)
+
+    def _serve(self, img):
+        keep = False
         try:
             if self.srv is None and not self._open():
                 return
@@ -252,6 +297,11 @@ class AppHTTP:
                     self._send(client, "200 OK", "image/jpeg", jpg)
                 else:
                     self._send(client, "404 Not Found", "text/plain", b"no photo yet")
+            elif path == "/live":
+                self._start_live(client)
+                keep = True
+            elif path == "/view":
+                self._send(client, "200 OK", "text/html; charset=utf-8", VIEW_HTML.encode())
             elif path in ("/", "/index.html", "/app.html"):
                 self._send_file(client, APP_FILE)
             else:
@@ -259,11 +309,76 @@ class AppHTTP:
         except Exception as e:
             print("# app request failed:", e)
         finally:
+            if not keep:
+                try:
+                    client.close()
+                except Exception:
+                    pass
+            gc.collect()
+
+    # ------------------------------------------------------------- live view
+    def _start_live(self, client):
+        self._drop_live()
+        head = ("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=%s\r\n"
+                "%sConnection: close\r\n\r\n" % (_BOUNDARY, _CORS))
+        client.sendall(head.encode())
+        self.live = client
+        self.live_n = 0
+        print("# live viewer connected")
+
+    def _drop_live(self):
+        if self.live is not None:
             try:
-                client.close()
+                self.live.close()
             except Exception:
                 pass
-            gc.collect()
+            self.live = None
+            print("# live viewer left")
+
+    def _push_live(self, img):
+        if self.live is None:
+            return
+        self.live_n += 1
+        if self.live_n % LIVE_EVERY:
+            return
+        try:
+            self._overlay(img)
+            jpg = camlib.jpeg_bytes(img, LIVE_Q)
+            self.live.settimeout(LIVE_TIMEOUT_S)
+            self.live.sendall(("--%s\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n"
+                               % (_BOUNDARY, len(jpg))).encode())
+            for i in range(0, len(jpg), 4 * CHUNK):
+                self.live.sendall(jpg[i:i + 4 * CHUNK])
+            self.live.sendall(b"\r\n")
+        except Exception:
+            self._drop_live()
+        gc.collect()
+
+    def _overlay(self, img):
+        """Draw candidates, confirmed targets and the signal on the frame.
+        Runs after the frame's signal and event photos, so nothing else sees it."""
+        try:
+            for c in self.cands:
+                bb = c.get("fomo_bbox") or c.get("bbox")
+                if not bb:
+                    continue
+                x, y, w, h = [int(v) for v in bb]
+                img.draw_rectangle(x, y, w, h, color=CAND_COLOR, thickness=1)
+                img.draw_string(x, max(0, y - 10), "%d" % int(100 * c.get("conf", 0)),
+                                color=CAND_COLOR)
+            for d in self.dets:
+                bb = d.get("bbox")
+                if not bb:
+                    continue
+                x, y, w, h = [int(v) for v in bb]
+                img.draw_rectangle(x, y, w, h, color=TARGET_COLOR, thickness=2)
+            st = self.status
+            sig = st.get("signal")
+            name = LIVE_SIG[sig] if isinstance(sig, int) and 0 <= sig < len(LIVE_SIG) else "-"
+            img.draw_string(4, 4, "%s  stool %d  %s fps" % (name, len(self.dets), st.get("fps")),
+                            color=TEXT_COLOR, scale=1.5)
+        except Exception as e:
+            print("# live overlay failed:", e)
 
     def _send(self, client, status, ctype, body):
         head = ("HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n%s"

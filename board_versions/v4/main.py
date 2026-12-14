@@ -250,7 +250,9 @@ def app_step(link, app, img, robot, monitor, now_ms, fps, seq):
         link.keep_alive(now_ms)
         steer = robot.steer.status() if robot.steer is not None else {}
         tof = camlib.tof_read(monitor.tof) if monitor.tof is not None else None
-        app.update(img, robot.dets, robot.sig, "auto", steer, tof, round(fps, 1), seq)
+        cands = getattr(getattr(robot, "roller", None), "candidates", None)
+        app.update(img, robot.dets, robot.sig, "auto", steer, tof, round(fps, 1), seq,
+                   cands=cands)
         app.poll(img)
         return True
     except Exception as e:

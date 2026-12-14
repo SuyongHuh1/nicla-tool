@@ -46,6 +46,18 @@ v4 주행은 그대로 두고, 같은 보드에서 배변 기록 앱을 함께 �
 - 기록 확정 조건, 화면, 무료 Gemini 키 만드는 법은 [main의 docs/app.md](https://github.com/SuyongHuh1/nicla-tool/blob/main/docs/app.md)를 따른다.
 - 보드에서 아직 실행해 보지 않았다. `tests/test_v4_app.py`가 PC에서 Wi-Fi 재연결, UART 출력 불변, v4 대상으로 상태 응답, 앱 오류 격리를 확인한다.
 
+
+### 실시간 인식 화면 (Wi-Fi)
+
+같은 Wi-Fi(핫스팟)에 붙은 휴대폰이나 노트북 브라우저에서 `http://<Nicla IP>:8080/view` 를 연다.
+
+- 노란 박스: FOMO 모델 후보와 신뢰도(%) — 모델만 본 것
+- 초록 박스: 색 확인과 5프레임 중 3프레임을 통과한 분변 — 차량이 실제로 따라가는 대상
+- 위쪽 글자: 지금 UNO로 보내는 신호(STOP/LEFT/RIGHT/FORWARD/BACK/ARRIVED)와 fps
+
+노란 박스만 뜨고 초록 박스가 안 뜨면 색 조건(진한 갈색)에서 떨어진 것이다. 박스가 아예 없으면 모델이 못 본 것이다.
+영상은 그 프레임의 UART 신호를 보낸 뒤에 보낸다. 시청자는 한 명만 받고, 0.25초 안에 못 받는 시청자는 끊는다. 보는 동안 fps는 조금 떨어진다. 앱의 "기기" 탭 화면도 같은 영상을 쓴다.
+
 ## 이동 모듈 통합
 
 [UNO 통합 스케치와 차량 팀 작업](../../vehicle/rollie_paw_uno/README.md)을 참고한다. UNO와 Nicla를 각각 USB에 연결하면 실시간 화면에서 감지 대상은 Nicla가 제공하고, 현재 작업은 UNO가 제공한다.
