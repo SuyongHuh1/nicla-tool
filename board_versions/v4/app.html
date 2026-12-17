@@ -108,7 +108,7 @@ input[type=text],input[type=password],input[type=url],select,textarea{width:100%
  <div class="row"><div class="ttl">Nicla Vision 연결</div><span class="pill n" id="linkPill"><span class="dot" id="linkDot"></span> 연결 안 됨</span></div>
  <div class="f"><label for="niclaUrl">Nicla 주소 (Wi-Fi)</label><input type="url" id="niclaUrl" placeholder="http://192.168.0.23:8080" inputmode="url"></div>
  <div class="btns"><button class="btn" id="connectBtn">연결</button><button class="btn ghost" id="snapBtn" disabled>현재 화면 기록</button></div>
- <label class="chk"><input type="checkbox" id="autoImport" checked> 연속 5프레임 확인된 분변을 자동 기록</label>
+ <label class="chk"><input type="checkbox" id="autoImport" checked> 확인된 분변(초록 박스)을 자동 기록</label>
  <div class="msg" id="linkMsg">Nicla와 같은 Wi-Fi(휴대폰 핫스팟 등)에 연결한 뒤 주소를 넣으세요.</div>
  <img class="hero" id="liveImg" alt="Nicla 실시간 화면" hidden>
  <div class="live" id="liveStats"></div>
@@ -254,7 +254,7 @@ function render(){
  $('#alertBox').innerHTML=(max>=2?`<div class="card alert"><div class="row"><div class="ttl" style="color:var(--warn)">무른 변 ${max}일 연속 기록</div><span class="pill w">주의</span></div><p class="lbl" style="margin:6px 0 0">계속되거나 기력 저하·구토가 함께 보이면 동물병원 상담을 권장해요.</p></div>`:'')+(red.length?`<div class="card alert"><div class="row"><div class="ttl" style="color:var(--warn)">색·혈흔 주의 ${red.length}건</div><span class="pill w">확인</span></div><p class="lbl" style="margin:6px 0 0">검은색·붉은빛·회백색 변이나 혈흔은 반복되면 동물병원에 사진과 함께 알려 주세요.</p></div>`:'');
  $('#count').textContent=all.length+'건';
  $('#timeline').innerHTML=all.length?all.map(r=>`<div class="li">${r.img?`<img class="th" src="${r.img}" alt="">`:`<div class="th">${r.kind==='urine'?'<svg width="22" height="22" viewBox="0 0 24 24" fill="#5b9bd5"><path d="M12 2s7 8 7 13a7 7 0 0 1-14 0c0-5 7-13 7-13z"/></svg>':'<svg width="22" height="22" viewBox="0 0 24 24" fill="#A3C1AF"><circle cx="12" cy="12" r="8"/></svg>'}</div>`}
- <div class="t"><b>${r.kind==='stool'?'대변':'소변 · 젖은 바닥'}${r.after?' · 수거 완료':''}${r.left?' · 남음':''}${r.src==='ai'?' · AI':r.src==='nicla'?' · Nicla':''}</b><i>${esc(dkey(r.t)===dkey(now)?'오늘':(new Date(r.t).getMonth()+1)+'/'+new Date(r.t).getDate())} ${esc(hm(r.t))} · ${esc(r.place)}${r.score?' · 굳기 '+r.score:''}${r.color?' · '+esc(lab(COLORS,r.color)):''}${r.memo?' · '+esc(r.memo):''}${r.demo?' · 예시':''}</i></div>
+ <div class="t"><b>${r.kind==='stool'?'대변':'소변 · 젖은 바닥'}${r.after?' · 수거 완료':''}${r.left?' · 남음':''}${r.src==='ai'?' · AI':r.src==='nicla'?' · Nicla':''}${r.aiState==='wait'||r.aiState==='run'?' · AI 분석 중…':''}</b><i>${esc(dkey(r.t)===dkey(now)?'오늘':(new Date(r.t).getMonth()+1)+'/'+new Date(r.t).getDate())} ${esc(hm(r.t))} · ${esc(r.place)}${r.score?' · 굳기 '+r.score:''}${r.color?' · '+esc(lab(COLORS,r.color)):''}${r.memo?' · '+esc(r.memo):''}${r.demo?' · 예시':''}</i></div>
  ${r.review?`<button class="pill w" data-ok="${esc(r.id)}" style="border:0;min-height:32px">확인 필요 · 맞음</button>`:r.kind==='stool'&&r.score?`<span class="pill ${recWarn(r)?'w':''}">${recWarn(r)?'주의':'정상'}</span>`:r.kind==='urine'?'<span class="pill b">감지</span>':''}
  <button class="x" data-del="${esc(r.id)}" aria-label="삭제">✕</button></div>`).join(''):'<div class="empty">기록이 없어요.</div>';
 }
@@ -331,19 +331,35 @@ async function tick(){
   linkState('ok','');const st=s.stool||{};
   $('#liveStats').innerHTML=`<div class="m"><b>${st.count||0}</b><i>분변 검출</i></div><div class="m"><b>${st.conf!=null?Math.round(st.conf*100)+'%':'–'}</b><i>신뢰도</i></div><div class="m"><b>${SIG[s.signal]||'–'}</b><i>차량 신호</i></div><div class="m"><b>${st.area_px!=null?Math.round(st.area_px/(s.w*s.h)*100)+'%':'–'}</b><i>화면 대비 면적</i></div><div class="m"><b>${s.tof_mm!=null?s.tof_mm+'mm':'–'}</b><i>ToF 거리</i></div><div class="m"><b>${s.confirm?(s.confirm.phase==='open'?'기록됨':s.confirm.hits+'/'+s.confirm.need):'–'}</b><i>기록 확인</i></div>`;
   {const im=$('#liveImg'),want=base()+'/live';if(document.querySelector('#v-device.on')){im.hidden=false;if(im.dataset.src!==want){im.dataset.src=want;im.src=want}}else if(im.dataset.src){im.dataset.src='';im.removeAttribute('src');im.hidden=true}}
-  const ev=s.last_event;if(ev)await syncEvent(ev);
+  const ev=s.last_event;
+  if(ev&&!syncing){syncing=true;try{await syncEvent(ev)}finally{syncing=false}}
+  aiQueue();
  }catch(e){fails++;linkState('err',netErr(e)+(fails>2?' · 주소와 Wi-Fi를 확인하세요.':''))}
 }
 const evKey=ev=>ev.id+'@'+ev.ms;
+// Background AI: every Nicla record waiting for analysis is sent to the LLM one at a
+// time, without a click. A failed call is retried on later ticks (3 tries in all).
+let aiBusy=false;
+async function aiQueue(){
+ if(aiBusy||!set.key||!set.autoAi)return;
+ const r=recs.find(x=>x.aiState==='wait'&&x.img);if(!r)return;
+ aiBusy=true;r.aiState='run';render();
+ try{const o=await judge(r.img);
+  Object.assign(r,{score:o.score,color:o.color,shape:o.shape,size:o.size,flags:o.flags,ai:o.summary,model:set.model,src:'ai',aiState:'done'});
+  if(o.kind==='urine')r.kind='urine';
+  if(o.kind==='none'){r.review=true;r.memo+=' · AI가 분변을 찾지 못함'}
+ }catch(e){r.aiTries=(r.aiTries||0)+1;
+  if(r.aiTries>=3){r.aiState='fail';r.memo+=' · AI 판정 실패: '+netErr(e)}else r.aiState='wait'}
+ finally{aiBusy=false;save();render()}
+}
+let syncing=false;
 const img=async path=>shrink(await blobUrl(await (await fetch(base()+path,{cache:'no-store'})).blob()));
 async function syncEvent(ev){
  const key=evKey(ev);let r=recs.find(x=>x.ev===key);
  if(!r){if(!set.autoImport)return;
   r={id:'n'+Date.now(),ev:key,kind:'stool',t:Date.now(),score:null,color:null,shape:null,size:null,flags:[],place:'Nicla 자동 기록',img:await img('/api/event.jpg'),after:'',src:'nicla',
      memo:`${ev.frames}프레임 연속 확인 · 평균 신뢰도 ${Math.round((ev.conf||0)*100)}%`};
-  if(set.key&&set.autoAi){try{const o=await judge(r.img);Object.assign(r,{score:o.score,color:o.color,shape:o.shape,size:o.size,flags:o.flags,ai:o.summary,model:set.model,src:'ai'});
-    if(o.kind==='urine')r.kind='urine';
-    if(o.kind==='none'){r.review=true;r.memo+=' · AI가 분변을 찾지 못함'}}catch(e){r.memo+=' · AI 판정 실패'}}
+  if(set.key&&set.autoAi)r.aiState='wait';     // analysed in the background by aiQueue()
   recs.push(r);save();render()}
  if(ev.status==='cleared'&&!r.after){try{r.after=await img('/api/event_after.jpg');r.left=false;save();render()}catch(e){}}
  if(ev.status==='not_cleared'&&!r.left){r.left=true;r.memo+=' · 수거 후에도 남음';save();render()}
@@ -356,7 +372,8 @@ $('#autoImport').addEventListener('change',e=>{set.autoImport=e.target.checked;s
 // ---------------- AI settings
 function fillSet(){$('#prov').value=set.prov;$('#model').value=set.model;$('#base').value=set.base;$('#key').value=set.key;$('#autoAi').checked=set.autoAi;$('#autoImport').checked=set.autoImport;$('#niclaUrl').value=set.url;$('#baseF').hidden=set.prov!=='openai'}
 $('#prov').addEventListener('change',e=>{$('#baseF').hidden=e.target.value!=='openai';if(e.target.value==='gemini'&&!/gemini/.test($('#model').value))$('#model').value='gemini-2.5-flash-lite';if(e.target.value==='openai'&&/gemini/.test($('#model').value))$('#model').value=''});
-$('#saveAi').addEventListener('click',()=>{set.prov=$('#prov').value;set.model=$('#model').value.trim();set.base=$('#base').value.trim();set.key=$('#key').value.trim();set.autoAi=$('#autoAi').checked;saveSet();render();$('#aiMsg').className='msg';$('#aiMsg').textContent=set.key?'저장했어요. 키는 이 브라우저에만 남아요.':'키를 지웠어요. AI 판정이 꺼졌어요.'});
+$('#saveAi').addEventListener('click',()=>{set.prov=$('#prov').value;set.model=$('#model').value.trim();set.base=$('#base').value.trim();set.key=$('#key').value.trim();set.autoAi=$('#autoAi').checked;saveSet();
+ if(set.key&&set.autoAi){recs.forEach(r=>{if(r.src==='nicla'&&!r.ai&&!r.aiState)r.aiState='wait'});save();aiQueue()}render();$('#aiMsg').className='msg';$('#aiMsg').textContent=set.key?'저장했어요. 키는 이 브라우저에만 남아요.':'키를 지웠어요. AI 판정이 꺼졌어요.'});
 $('#testAi').addEventListener('click',async()=>{$('#aiMsg').className='msg';$('#aiMsg').textContent='예시 사진을 판정하는 중…';try{const o=await judge(SAMPLE.b);$('#aiMsg').textContent=`성공: ${o.kind==='stool'?'대변':o.kind==='urine'?'소변':'없음'} · 굳기 ${o.score??'–'} · ${lab(COLORS,o.color)} — ${o.summary}`}catch(e){$('#aiMsg').className='msg err';$('#aiMsg').textContent='실패: '+netErr(e)}});
 
 function go(v){document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+v));document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));$('#htitle').textContent={report:'코코의 배변 리포트',records:'건강 기록',device:'기기 · AI 설정'}[v];window.scrollTo(0,0)}

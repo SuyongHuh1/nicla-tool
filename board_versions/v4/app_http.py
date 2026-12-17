@@ -84,7 +84,8 @@ VIEW_HTML = (
 # Detections already pass the temporal filter (3 of 5 frames) and the vehicle
 # only sends 5 after the target sat in the goal zone for 3 tracked frames.  A
 # record is written only after all of these also hold:
-CONFIRM_FRAMES = 5       # consecutive frames with a confirmed (green) stool
+CONFIRM_FRAMES = 2       # consecutive frames with a confirmed (green) stool
+                         # (the green box itself already needs 3 of the last 5 frames)
 CONFIRM_MIN_CONF = 0.60  # every one of those frames at or above this confidence
 CONFIRM_MAX_JUMP = 40    # px; the stool centre may not jump between frames
 CONFIRM_NEEDS_ARRIVED = False  # True: also require the vehicle's "arrived" signal (5)
