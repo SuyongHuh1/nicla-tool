@@ -45,7 +45,13 @@ CLIENT_TIMEOUT_S = 0.3   # sending a response
 RECV_TIMEOUT_S = 0.08    # waiting for the request line; idle browser preconnects are closed
 MAX_REQ_PER_POLL = 4     # pending connections answered per camera frame
 SNAPSHOT_Q = 40
-EVENT_Q = 60
+EVENT_Q = 45
+KEEP_PHOTOS = 3          # newest events whose photos stay on the board until fetched
+SEND_NOW_MAX = 4096      # bodies up to this are sent at once; larger ones a piece per frame
+OUT_MAX = 3              # large responses in flight at once
+OUT_PIECE = 2048         # bytes tried per response per frame
+OUT_DEADLINE_MS = 20000  # give up on a response the phone has not taken by then
+RECENT_EVENTS = 5        # events listed in /api/status so the app can catch up
 MAX_EVENTS = 20
 ARRIVED = 5
 CHUNK = 4096
@@ -63,6 +69,21 @@ CAND_COLOR = (255, 200, 0)    # FOMO candidate (model only)
 TARGET_COLOR = (0, 255, 0)    # target confirmed by colour + 3 of 5 frames
 TEXT_COLOR = (255, 255, 255)
 _BOUNDARY = "frame"
+_WOULD_BLOCK = (11, 115, 119)   # EAGAIN, EINPROGRESS (MicroPython / lwIP)
+
+
+def _query_int(target, key):
+    """Integer value of key in the request target's query string, or None."""
+    if "?" not in target:
+        return None
+    for pair in target.split("?", 1)[1].split("&"):
+        k, _, v = pair.partition("=")
+        if k == key:
+            try:
+                return int(v)
+            except ValueError:
+                return None
+    return None
 
 VIEW_HTML = (
     "<!doctype html><html><head><meta charset='utf-8'>"
@@ -125,6 +146,8 @@ class AppHTTP:
         self.events = []             # newest last, see _open_event()
         self.event_jpg = None        # photo of the newest event when it was confirmed
         self.after_jpg = None        # photo once the newest event was cleared
+        self.photos = {}             # event id -> [photo, after photo], newest KEEP_PHOTOS
+        self.out = []                # large responses being sent a piece per frame
         self.event_id = 0
         self.requests = 0
         # confirmation state: "idle" -> "confirming" -> "open" -> "idle"
@@ -182,6 +205,7 @@ class AppHTTP:
         }
         self._confirm(img, signal, best, area, tof_mm)
         self.status["last_event"] = self.events[-1] if self.events else None
+        self.status["recent"] = self.events[-RECENT_EVENTS:]
         self.status["confirm"] = {"phase": self.phase, "hits": len(self.hits),
                                   "need": CONFIRM_FRAMES}
 
@@ -208,6 +232,8 @@ class AppHTTP:
                     ev["status"] = "cleared"
                     ev["cleared_ms"] = now
                     self.after_jpg = self._jpeg(img)
+                    if ev["id"] in self.photos:
+                        self.photos[ev["id"]][1] = self.after_jpg
                     self.phase = "idle"
             else:
                 self.missing = 0
@@ -242,6 +268,8 @@ class AppHTTP:
             last["retries"] = last.get("retries", 0) + 1
             del last["cleared_ms"]
             self.after_jpg = None
+            if last["id"] in self.photos:
+                self.photos[last["id"]][1] = None
             self.hits = []
             self.missing = 0
             self.phase = "open"
@@ -256,6 +284,9 @@ class AppHTTP:
             self.events.pop(0)
         self.event_jpg = self._jpeg(img)
         self.after_jpg = None
+        self.photos[ev["id"]] = [self.event_jpg, None]
+        for old in sorted(self.photos)[:-KEEP_PHOTOS]:
+            del self.photos[old]
         self.hits = []
         self.missing = 0
         self.opened_ms = now
@@ -268,7 +299,9 @@ class AppHTTP:
         for _ in range(MAX_REQ_PER_POLL):
             if not self._serve(img):
                 break
-        self._push_live(img)
+        self._pump()
+        if not self.out:                 # event photos first, live picture after
+            self._push_live(img)
 
     def _serve(self, img):
         """Answer one pending connection.  False when nothing was pending."""
@@ -305,13 +338,18 @@ class AppHTTP:
                 self._send(client, "200 OK", "application/json", json.dumps(self.events).encode())
             elif path == "/api/snapshot.jpg":
                 jpg = bytes(camlib.jpeg_bytes(img, SNAPSHOT_Q))
-                self._send(client, "200 OK", "image/jpeg", jpg)
+                keep = self._send(client, "200 OK", "image/jpeg", jpg)
             elif path in ("/api/event.jpg", "/api/event_after.jpg"):
-                jpg = self.event_jpg if path == "/api/event.jpg" else self.after_jpg
-                if jpg:
-                    self._send(client, "200 OK", "image/jpeg", jpg)
+                eid = _query_int(parts[1], "id")
+                if eid is None:          # no id: the newest event (older apps)
+                    jpg = self.event_jpg if path == "/api/event.jpg" else self.after_jpg
                 else:
-                    self._send(client, "404 Not Found", "text/plain", b"no photo yet")
+                    pair = self.photos.get(eid)
+                    jpg = pair and pair[0 if path == "/api/event.jpg" else 1]
+                if jpg:
+                    keep = self._send(client, "200 OK", "image/jpeg", jpg)
+                else:
+                    self._send(client, "404 Not Found", "text/plain", b"no photo")
             elif path == "/live":
                 self._start_live(client)
                 keep = True
@@ -397,11 +435,46 @@ class AppHTTP:
             print("# live overlay failed:", e)
 
     def _send(self, client, status, ctype, body):
+        """Send a response.  A large body is queued and sent a piece per frame,
+        so a slow phone neither stalls the camera loop nor gets cut off.
+        Returns True when queued (the caller must keep the socket open)."""
         head = ("HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n%s"
                 "Connection: close\r\n\r\n" % (status, ctype, len(body), _CORS))
+        if len(body) > SEND_NOW_MAX and len(self.out) < OUT_MAX:
+            client.settimeout(0)
+            self.out.append([client, memoryview(head.encode() + body), 0, _ticks()])
+            return True
         client.sendall(head.encode())
         for i in range(0, len(body), CHUNK):
             client.sendall(body[i:i + CHUNK])
+        return False
+
+    def _pump(self):
+        """Move queued responses along without waiting."""
+        for item in self.out[:]:
+            client, data, pos, started = item
+            done = False
+            try:
+                for _ in range(4):
+                    if pos >= len(data):
+                        done = True
+                        break
+                    n = client.send(data[pos:pos + OUT_PIECE])
+                    if not n:
+                        break
+                    pos += n
+                if pos >= len(data):
+                    done = True
+            except OSError as e:
+                if not (e.args and e.args[0] in _WOULD_BLOCK):
+                    done = True              # phone went away
+            item[2] = pos
+            if done or _elapsed(_ticks(), started) > OUT_DEADLINE_MS:
+                try:
+                    client.close()
+                except Exception:
+                    pass
+                self.out.remove(item)
 
     def _send_file(self, client, name):
         try:

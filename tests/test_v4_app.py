@@ -13,6 +13,7 @@ import sys
 import time
 import types
 import urllib.request
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -363,3 +364,72 @@ def test_event_is_recorded_on_detection_without_arrival():
     for seq in range(10):
         app.update(Img(), stool, 3, "auto", None, None, 8.0, 100 + seq)
     assert len(app.events) == 1
+
+
+def test_event_photos_survive_a_slow_phone_and_are_kept_per_event(monkeypatch):
+    mod, net = load_v4()
+    import app_http
+    monkeypatch.setattr(app_http, "REOPEN_MS", 0)    # the board clock is real time here
+    big = JPEG + bytes(12000)
+    mod.camlib.jpeg_bytes = lambda img, q=50: bytearray(big)
+    app_http.camlib.jpeg_bytes = mod.camlib.jpeg_bytes
+    link, app = mod.open_app()
+    app.port = free_port()
+    net.made[0].connected = True
+    monitor = types.SimpleNamespace(tof=None)
+    robot = robot_with(mod, 3, v4_stool())
+    robot.roller = types.SimpleNamespace(candidates=[])
+    # two separate events: stool, gone, stool again
+    seq = 0
+    for frames in (app_http.CONFIRM_FRAMES, ):
+        for _ in range(frames):
+            mod.app_step(link, app, Img(), robot, monitor, seq * 120, 8.0, seq); seq += 1
+    gone = robot_with(mod, 0, [])
+    gone.roller = types.SimpleNamespace(candidates=[])
+    for _ in range(app_http.CLEAR_FRAMES + 1):
+        mod.app_step(link, app, Img(), gone, monitor, seq * 120, 8.0, seq); seq += 1
+    t_far = seq * 120 + app_http.REOPEN_MS + 1000
+    for _ in range(app_http.CONFIRM_FRAMES):
+        mod.app_step(link, app, Img(), robot, monitor, t_far, 8.0, seq); seq += 1; t_far += 120
+    assert [e["id"] for e in app.events] == [1, 2]
+    assert [e["id"] for e in app.status["recent"]] == [1, 2]
+    assert set(app.photos) == {1, 2} and app.photos[1][1] is not None   # after-photo of #1 kept
+    import threading
+    stop = False
+
+    def loop():
+        n = seq
+        while not stop:
+            mod.app_step(link, app, Img(), robot, monitor, int(time.time() * 1000), 8.0, n)
+            n += 1
+            time.sleep(0.12)                       # ~8 fps camera loop
+
+    th = threading.Thread(target=loop, daemon=True)
+    th.start()
+    try:
+        # a slow phone: read the first event photo a little at a time
+        s = socket.create_connection(("127.0.0.1", app.port), timeout=10)
+        s.sendall(b"GET /api/event.jpg?id=1 HTTP/1.1\r\nHost: x\r\n\r\n")
+        got = b""
+        while True:
+            time.sleep(0.05)
+            chunk = s.recv(1500)
+            if not chunk:
+                break
+            got += chunk
+        s.close()
+        head, _, body = got.partition(b"\r\n\r\n")
+        assert b"200 OK" in head and body == big
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/event.jpg?id=2" % app.port, timeout=5) as r:
+            assert r.read() == big
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/event_after.jpg?id=1" % app.port, timeout=5) as r:
+            assert r.read() == big
+        try:
+            urllib.request.urlopen("http://127.0.0.1:%d/api/event.jpg?id=99" % app.port, timeout=5)
+            assert False
+        except urllib.error.HTTPError as e:
+            assert e.code == 404
+    finally:
+        stop = True
+        th.join(2)
+        app.srv.close()
