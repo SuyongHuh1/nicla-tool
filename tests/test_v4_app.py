@@ -349,38 +349,3 @@ def test_idle_preconnect_does_not_block_a_real_request():
         stop = True
         th.join(2)
         app.srv.close()
-
-
-def test_boxed_snapshot_for_the_fallback_live_view():
-    mod, net = load_v4()
-    link, app = mod.open_app()
-    app.port = free_port()
-    net.made[0].connected = True
-    monitor = types.SimpleNamespace(tof=None)
-    robot = robot_with(mod, 3, v4_stool())
-    robot.roller = types.SimpleNamespace(candidates=[])
-    img = DrawImg()
-    import threading
-    stop = False
-
-    def loop():
-        seq = 0
-        while not stop:
-            mod.app_step(link, app, img, robot, monitor, int(time.time() * 1000), 8.0, seq)
-            seq += 1
-            time.sleep(0.02)
-
-    th = threading.Thread(target=loop, daemon=True)
-    th.start()
-    time.sleep(0.2)
-    try:
-        url = "http://127.0.0.1:%d/api/snapshot.jpg?box=1&t=123" % app.port
-        with urllib.request.urlopen(url, timeout=5) as r:
-            assert r.headers["Content-Type"] == "image/jpeg" and JPEG in r.read()
-        assert any(kind == "rect" for kind, _, _ in img.drawn)
-        with urllib.request.urlopen("http://127.0.0.1:%d/view" % app.port, timeout=5) as r:
-            assert b"snapshot.jpg?box=1" in r.read()
-    finally:
-        stop = True
-        th.join(2)
-        app.srv.close()

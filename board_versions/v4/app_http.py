@@ -56,7 +56,7 @@ CHUNK = 4096
 # driving for longer than that.
 LIVE_Q = 35              # JPEG quality of live frames (QVGA ~6-10 KB)
 LIVE_EVERY = 2           # send one live frame every N camera frames
-LIVE_TIMEOUT_S = 0.5     # once a frame has started, finish it within this
+LIVE_TIMEOUT_S = 0.25
 LIVE_SIG = ("STOP", "LEFT", "RIGHT", "FORWARD", "BACK", "ARRIVED")
 CAND_COLOR = (255, 200, 0)    # FOMO candidate (model only)
 TARGET_COLOR = (0, 255, 0)    # target confirmed by colour + 3 of 5 frames
@@ -68,14 +68,12 @@ VIEW_HTML = (
     "<meta name='viewport' content='width=device-width,initial-scale=1'>"
     "<title>Nicla live</title></head>"
     "<body style='margin:0;background:#111;color:#eee;font:15px sans-serif'>"
-    "<img id='v' src='/live' alt='live' style='width:100%;max-width:640px;display:block'>"
+    "<img src='/live' alt='live' style='width:100%;max-width:640px;display:block'>"
     "<p id='s' style='padding:8px 10px;margin:0;font-weight:bold'>connecting...</p>"
     "<p style='padding:0 10px;margin:0;color:#aaa;font-size:13px'>"
     "yellow box: model candidate (confidence %) / green box: stool confirmed by colour "
     "(this is what the vehicle drives to)</p>"
-    "<script>var N=['STOP','LEFT','RIGHT','FORWARD','BACK','ARRIVED'],v=document.getElementById('v'),snap=0;"
-    "function nx(){v.src='/api/snapshot.jpg?box=1&t='+Date.now()}"
-    "v.onerror=function(){if(!snap){snap=1;v.onload=function(){setTimeout(nx,400)};nx()}else setTimeout(nx,1500)};"
+    "<script>var N=['STOP','LEFT','RIGHT','FORWARD','BACK','ARRIVED'];"
     "setInterval(function(){fetch('/api/status',{cache:'no-store'}).then(function(r){return r.json()})"
     ".then(function(s){document.getElementById('s').textContent='signal '+N[s.signal]+"
     "' | stool '+((s.stool||{}).count||0)+' | '+s.fps+' fps'}).catch(function(){})},1500)"
@@ -302,8 +300,6 @@ class AppHTTP:
             elif path == "/api/events":
                 self._send(client, "200 OK", "application/json", json.dumps(self.events).encode())
             elif path == "/api/snapshot.jpg":
-                if "box=1" in parts[1]:
-                    self._overlay(img)        # app's fallback live view: draw the boxes too
                 jpg = bytes(camlib.jpeg_bytes(img, SNAPSHOT_Q))
                 self._send(client, "200 OK", "image/jpeg", jpg)
             elif path in ("/api/event.jpg", "/api/event_after.jpg"):
@@ -357,14 +353,6 @@ class AppHTTP:
         self.live_n += 1
         if self.live_n % LIVE_EVERY:
             return
-        # Skip this frame (do not wait) while the phone has not taken the last one.
-        try:
-            p = select.poll()
-            p.register(self.live, select.POLLOUT)
-            if not p.poll(0):
-                return
-        except Exception:
-            pass
         try:
             self._overlay(img)
             jpg = camlib.jpeg_bytes(img, LIVE_Q)
@@ -374,9 +362,7 @@ class AppHTTP:
             for i in range(0, len(jpg), 4 * CHUNK):
                 self.live.sendall(jpg[i:i + 4 * CHUNK])
             self.live.sendall(b"\r\n")
-            self.status["live_frames"] = self.status.get("live_frames", 0) + 1
-        except Exception as e:
-            self.status["live_err"] = "%s: %s" % (type(e).__name__, e)
+        except Exception:
             self._drop_live()
         gc.collect()
 
