@@ -13,9 +13,10 @@
 #   GET /api/event.jpg    -> JPEG of the newest event when it was confirmed
 #   GET /api/event_after.jpg -> JPEG once that stool stayed gone (after pickup)
 #
-# An event is written only after CONFIRM_FRAMES consecutive arrived frames with
-# a confident, steady detection (see the settings below), so one false
-# detection cannot create a health record.
+# An event is written only after CONFIRM_FRAMES consecutive frames with a
+# confident, steady, colour-confirmed detection (see the settings below), so
+# one false detection cannot create a health record.  The vehicle does not
+# have to arrive first unless CONFIRM_NEEDS_ARRIVED is set.
 #
 # Every response carries Access-Control-Allow-Origin: * so an app page opened
 # from another origin (a laptop file, a dev server) can also read it.
@@ -83,9 +84,10 @@ VIEW_HTML = (
 # Detections already pass the temporal filter (3 of 5 frames) and the vehicle
 # only sends 5 after the target sat in the goal zone for 3 tracked frames.  A
 # record is written only after all of these also hold:
-CONFIRM_FRAMES = 5       # consecutive frames: signal 5 + stool seen
-CONFIRM_MIN_CONF = 0.70  # every one of those frames at or above this confidence
-CONFIRM_MAX_JUMP = 24    # px; the stool centre may not jump between frames
+CONFIRM_FRAMES = 5       # consecutive frames with a confirmed (green) stool
+CONFIRM_MIN_CONF = 0.60  # every one of those frames at or above this confidence
+CONFIRM_MAX_JUMP = 40    # px; the stool centre may not jump between frames
+CONFIRM_NEEDS_ARRIVED = False  # True: also require the vehicle's "arrived" signal (5)
 CLEAR_FRAMES = 15        # after a record: frames with no stool -> "cleared" + after photo
 OPEN_TIMEOUT_MS = 60000  # still visible this long after the record -> "not_cleared"
 REOPEN_MS = 8000         # confirmed again this soon after "cleared" -> same stool (retry), no new record
@@ -212,8 +214,9 @@ class AppHTTP:
                     ev["status"] = "not_cleared"      # retries failed or the vehicle gave up
                     self.phase = "idle"
             return
-        ok = (signal == ARRIVED and best is not None
-              and (best.get("conf") or 0) >= CONFIRM_MIN_CONF)
+        ok = (best is not None
+              and (best.get("conf") or 0) >= CONFIRM_MIN_CONF
+              and (signal == ARRIVED or not CONFIRM_NEEDS_ARRIVED))
         if ok and self.hits:
             cx, cy = self._center(best)
             px, py = self.hits[-1][1], self.hits[-1][2]

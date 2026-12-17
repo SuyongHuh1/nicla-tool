@@ -349,3 +349,17 @@ def test_idle_preconnect_does_not_block_a_real_request():
         stop = True
         th.join(2)
         app.srv.close()
+
+
+def test_event_is_recorded_on_detection_without_arrival():
+    mod, net = load_v4()
+    import app_http
+    app = app_http.AppHTTP(types.SimpleNamespace(wlan=None))
+    stool = v4_stool()
+    for seq in range(app_http.CONFIRM_FRAMES):
+        app.update(Img(), stool, 3, "auto", None, None, 8.0, seq)   # driving forward, not arrived
+    assert len(app.events) == 1 and app.events[0]["status"] == "confirmed"
+    # the same stool seen on later frames does not make a second record
+    for seq in range(10):
+        app.update(Img(), stool, 3, "auto", None, None, 8.0, 100 + seq)
+    assert len(app.events) == 1
