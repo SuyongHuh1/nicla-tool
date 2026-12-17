@@ -326,11 +326,29 @@ function linkState(s,msg){$('#linkDot').className='dot '+(s==='ok'?'ok':s==='err
  $('#snapBtn').disabled=s!=='ok';if(msg!=null){$('#linkMsg').textContent=msg;$('#linkMsg').className='msg'+(s==='err'?' err':'')}
  $('#linkNote').textContent=s==='ok'?'Nicla Vision 연결됨 · '+base():''}
 const SIG=['정지','왼쪽','오른쪽','직진','후진','도착'];
+// Live picture: try the MJPEG stream first; if it breaks (slow hotspot), fetch
+// one boxed snapshot at a time instead, each as soon as the previous arrives.
+let liveMode='',liveBase='';
+function liveView(on){
+ const im=$('#liveImg');
+ if(!on){if(liveMode){liveMode='';im.onload=im.onerror=null;im.removeAttribute('src');im.hidden=true}return}
+ im.hidden=false;
+ if(liveMode&&liveBase===base())return;
+ liveBase=base();liveMode='live';
+ im.onload=null;
+ im.onerror=()=>{if(liveMode==='live'){liveMode='snap';snapNext()}else if(liveMode==='snap')setTimeout(snapNext,1500)};
+ im.src=liveBase+'/live';
+}
+function snapNext(){
+ const im=$('#liveImg');if(liveMode!=='snap')return;
+ im.onload=()=>{if(liveMode==='snap')setTimeout(snapNext,400)};
+ im.src=liveBase+'/api/snapshot.jpg?box=1&t='+Date.now();
+}
 async function tick(){
  try{const r=await fetch(base()+'/api/status',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const s=await r.json();lastStatus=s;fails=0;
   linkState('ok','');const st=s.stool||{};
   $('#liveStats').innerHTML=`<div class="m"><b>${st.count||0}</b><i>분변 검출</i></div><div class="m"><b>${st.conf!=null?Math.round(st.conf*100)+'%':'–'}</b><i>신뢰도</i></div><div class="m"><b>${SIG[s.signal]||'–'}</b><i>차량 신호</i></div><div class="m"><b>${st.area_px!=null?Math.round(st.area_px/(s.w*s.h)*100)+'%':'–'}</b><i>화면 대비 면적</i></div><div class="m"><b>${s.tof_mm!=null?s.tof_mm+'mm':'–'}</b><i>ToF 거리</i></div><div class="m"><b>${s.confirm?(s.confirm.phase==='open'?'기록됨':s.confirm.hits+'/'+s.confirm.need):'–'}</b><i>기록 확인</i></div>`;
-  {const im=$('#liveImg'),want=base()+'/live';if(document.querySelector('#v-device.on')){im.hidden=false;if(im.dataset.src!==want){im.dataset.src=want;im.src=want}}else if(im.dataset.src){im.dataset.src='';im.removeAttribute('src');im.hidden=true}}
+  liveView(document.querySelector('#v-device.on'));
   const ev=s.last_event;if(ev)await syncEvent(ev);
  }catch(e){fails++;linkState('err',netErr(e)+(fails>2?' · 주소와 Wi-Fi를 확인하세요.':''))}
 }
