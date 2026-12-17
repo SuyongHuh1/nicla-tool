@@ -288,7 +288,7 @@ async function judge(dataUrl){
   color:ok(COLORS,o.color),shape:ok(SHAPES,o.shape),size:ok(SIZES,o.size),flags:(Array.isArray(o.flags)?o.flags:[]).filter(f=>FLAGS.some(x=>x[0]===f)),
   confidence:+o.confidence||null,summary:String(o.summary||'').slice(0,140)};
 }
-const netErr=e=>/Failed to fetch|NetworkError|Load failed|blocked/i.test(String(e&&e.message||e))?'연결이 막혔어요. 이 미리보기 페이지에서는 외부 연결이 차단돼요 — Nicla에 올린 app.html이나 내려받은 파일로 열어 주세요.':String(e.message||e);
+const netErr=e=>/Failed to fetch|NetworkError|Load failed|blocked|abort/i.test(String(e&&e.message||e))?(location.protocol==='https:'?'이 페이지(https 미리보기)에서는 Nicla에 연결할 수 없어요 — 브라우저 주소창에 http://<Nicla IP>:8080/ 을 직접 여세요.':'Nicla가 응답하지 않아요 — Nicla가 켜져 있는지(파란불 깜빡임), 같은 핫스팟인지, IP가 맞는지 확인하세요.'):String(e.message||e);
 function applyJudge(o){setSeg('kind',o.kind==='urine'?'urine':'stool');if(o.score){$('#score').value=o.score;$('#scoreV').textContent=o.score}setSeg('color',o.color);setSeg('shape',o.shape);setSeg('size',o.size);setSeg('flags',o.flags);
  $('#aiOut').hidden=false;$('#aiOut').textContent=(o.kind==='none'?'대변·소변이 보이지 않는다고 판단했어요. ':'')+(o.summary||'')+(o.confidence?` (확신도 ${Math.round(o.confidence*100)}%)`:'')+' · 참고용이에요, 직접 고칠 수 있어요.'}
 
