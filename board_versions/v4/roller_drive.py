@@ -31,6 +31,7 @@ class RollerDrive:
         self.side = None             # confirmed lateral position: 0 centred, LEFT or RIGHT
         self.side_pending, self.side_n = None, 0
         self.turn_wish, self.turn_n = None, 0
+        self.candidates = []
 
     @classmethod
     def load(cls, detector, cfg, steering):
@@ -51,6 +52,7 @@ class RollerDrive:
         for i, item in enumerate(detector.model.predict(frame)):
             if detector.aliases.get(item["cls"], item["cls"]) == "stool":
                 candidates.append(dict(item, id=i, cls="stool"))
+        self.candidates = candidates      # raw FOMO hits, for the live view only
         objects = self.temporal.update(stool_regions(frame, candidates,
             detector.roi_sizes.get("stool", detector.default_roi), detector.min_pixels.get("stool", 120)))
         if not objects:

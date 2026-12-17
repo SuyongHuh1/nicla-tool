@@ -20,6 +20,11 @@
 # closing the viewer leaves the robot running.  Use that viewer rather than
 # OpenMV IDE: the IDE would get these binary packets in its terminal.
 #
+# Phone app (optional): also copy app_http.py, app.html and wifi_config.py
+# (from wifi_config_example.py).  The board joins that Wi-Fi in the background
+# and serves the app at http://<ip>:8080/ (see docs/app.md).  Without these
+# files, or while Wi-Fi is down, driving is exactly the same.
+#
 # Board files: main.py (this file), camlib.py, tinyml_roi.py,
 # approach_control.py, detection_config.py, labels.txt, fomo_stool_v1.tflite.
 # The version with the Wi-Fi viewer, manual driving and the illumination
@@ -34,6 +39,13 @@ import camlib
 import detection_config as cfg
 import tinyml_roi
 import approach_control
+
+try:
+    import app_http          # phone app endpoint, HTTP port 8080
+    import wifi_config
+except ImportError:
+    app_http = None
+    wifi_config = None
 
 UART_ID = 4
 BAUD = 9600             # the UNO reads it with SoftwareSerial (unreliable above ~38400)
@@ -74,6 +86,7 @@ class Robot:
         self.sender = sender
         # Without the FOMO model (colour-demo fallback) the vehicle never moves.
         self.can_drive = detector.name == "tinyml_roi"
+        self.why_not = ""
         self.temporal = tinyml_roi.TemporalConsensus(
             cfg.TEMPORAL_WINDOW, cfg.TEMPORAL_MIN_HITS, cfg.TEMPORAL_MAX_DISTANCE_PX)
         self.steer = None
@@ -84,7 +97,10 @@ class Robot:
                 self.roller = RollerDrive.load(detector, cfg, approach_control)
             except (ImportError, OSError, ValueError, TypeError, KeyError) as error:
                 print("# Roller calibration unavailable:", error)
+                self.why_not = "roller_calibration.json: %r" % (error,)
                 self.can_drive = False
+        if not self.can_drive and not self.why_not:
+            self.why_not = "FOMO model not loaded"
         self.dets = []          # last frame's targets, for the USB monitor
         self.sig = approach_control.STOP
 
@@ -166,6 +182,94 @@ class UsbMonitor:
         return ok
 
 
+class WifiLink:
+    """Wi-Fi for the phone app.  Joins in the background and never blocks driving.
+
+    app_http.AppHTTP asks .wlan.isconnected() before it opens its socket and
+    prints .ip once it does.  A dropped STA link is retried every RETRY_MS.
+    """
+
+    RETRY_MS = 10000
+
+    def __init__(self, conf):
+        self.conf = conf
+        self.wlan = None
+        self.tried_ms = 0
+        self.enabled = False
+        try:
+            import network
+            if getattr(conf, "WIFI_MODE", "sta") == "ap":
+                self.wlan = network.WLAN(network.AP_IF)
+                try:
+                    self.wlan.config(ssid=conf.AP_SSID, key=conf.AP_PASS)
+                except (TypeError, ValueError):
+                    self.wlan.config(essid=conf.AP_SSID, password=conf.AP_PASS)
+                self.wlan.active(True)
+            else:
+                self.wlan = network.WLAN(network.STA_IF)
+                self.wlan.active(True)
+                # The CYW43 driver starts in power-save: the radio sleeps between
+                # beacons, so pages load slowly or time out. Keep it awake.
+                try:
+                    self.wlan.config(pm=getattr(self.wlan, "PM_NONE", 0xA11140))
+                except Exception as e:
+                    print("# Wi-Fi power-save left on:", e)
+                self.wlan.connect(conf.WIFI_SSID, conf.WIFI_PASS)
+                self.tried_ms = time.ticks_ms()
+            self.enabled = True
+            print("# Wi-Fi starting (%s)" % getattr(conf, "WIFI_MODE", "sta"))
+        except Exception as e:
+            print("# Wi-Fi unavailable, app off:", e)
+
+    @property
+    def ip(self):
+        try:
+            return self.wlan.ipconfig("addr4")[0]
+        except Exception:
+            try:
+                return self.wlan.ifconfig()[0]
+            except Exception:
+                return "?"
+
+    def keep_alive(self, now_ms):
+        if (not self.enabled or getattr(self.conf, "WIFI_MODE", "sta") == "ap"
+                or time.ticks_diff(now_ms, self.tried_ms) < self.RETRY_MS):
+            return
+        self.tried_ms = now_ms
+        try:
+            if not self.wlan.isconnected():
+                self.wlan.connect(self.conf.WIFI_SSID, self.conf.WIFI_PASS)
+        except Exception as e:
+            print("# Wi-Fi retry failed:", e)
+
+
+def open_app():
+    """(link, app) when app_http.py and wifi_config.py are on the board, else (None, None)."""
+    if app_http is None or wifi_config is None:
+        return None, None
+    link = WifiLink(wifi_config)
+    if not link.enabled:
+        return None, None
+    return link, app_http.AppHTTP(link)
+
+
+def app_step(link, app, img, robot, monitor, now_ms, fps, seq):
+    """Hand this frame's numbers to the app and answer at most one request.
+    Runs after the frame's UART signal went out; any error only turns the app off."""
+    try:
+        link.keep_alive(now_ms)
+        steer = robot.steer.status() if robot.steer is not None else {}
+        tof = camlib.tof_read(monitor.tof) if monitor.tof is not None else None
+        cands = getattr(getattr(robot, "roller", None), "candidates", None)
+        app.update(img, robot.dets, robot.sig, "auto", steer, tof, round(fps, 1), seq,
+                   cands=cands)
+        app.poll(img)
+        return True
+    except Exception as e:
+        print("# app off:", e)
+        return False
+
+
 def open_uart():
     try:
         from machine import UART
@@ -175,7 +279,38 @@ def open_uart():
         return None
 
 
+MAX_FRAME_ERRORS = 50       # this many failing frames in a row ends the program
+ERROR_LOG = "error_log.txt"
+_logged = [0]
+
+
+def log_error(e, in_a_row):
+    """Print every error; write the first few to error_log.txt on the board drive."""
+    print("# frame error (%d in a row): %r" % (in_a_row, e))
+    if _logged[0] >= 5:
+        return
+    _logged[0] += 1
+    try:
+        import sys
+        with open(ERROR_LOG, "a") as f:
+            f.write("--- t=%d ms, %d in a row\n" % (time.ticks_ms(), in_a_row))
+            sys.print_exception(e, f)
+    except Exception:
+        pass
+
+
+def log_note(text):
+    print("#", text)
+    try:
+        with open(ERROR_LOG, "a") as f:
+            f.write("--- t=%d ms: %s\n" % (time.ticks_ms(), text))
+    except Exception:
+        pass
+
+
 def main():
+    boot = camlib.Led("LED_GREEN")          # green: starting (camera, model)
+    boot.set(True)
     cam = camlib.Camera(FRAMESIZE)          # auto exposure settles here,
     cam.lock()                              # then exposure / gain / white balance stay fixed
     detector = tinyml_roi.create_detector(cfg)
@@ -183,21 +318,41 @@ def main():
     sender = SignalSender(open_uart())
     sender.send(approach_control.STOP, time.ticks_ms(), force=True)
     robot = Robot(detector, sender)
+    boot.set(False)
     led = camlib.Led("LED_BLUE" if robot.can_drive else "LED_RED")
+    if not robot.can_drive:
+        log_note("red LED, not driving. detector: %s / calibration: %s"
+                 % (detector.describe(), robot.why_not))
     led.set(True)
     monitor = UsbMonitor()
-    print("# running, drive=%s" % robot.can_drive)
+    link, app = open_app()
+    print("# running, drive=%s, app=%s" % (robot.can_drive, app is not None))
     n, fps, t_prev = 0, 0.0, time.ticks_ms()
+    errors = 0                              # frames in a row that raised
     try:
         while True:
-            img = cam.snapshot()
-            now = time.ticks_ms()
-            robot.step(img, now)
-            dt = time.ticks_diff(now, t_prev)
-            t_prev = now
-            if dt > 0:
-                fps = 0.8 * fps + 0.2 * (1000.0 / dt)
-            monitor.send(img, robot, now, fps)
+            try:
+                img = cam.snapshot()
+                now = time.ticks_ms()
+                robot.step(img, now)
+                dt = time.ticks_diff(now, t_prev)
+                t_prev = now
+                if dt > 0:
+                    fps = 0.8 * fps + 0.2 * (1000.0 / dt)
+                monitor.send(img, robot, now, fps)
+                if app is not None and not app_step(link, app, img, robot, monitor, now, fps, n):
+                    app = None
+                errors = 0
+            except Exception as e:
+                # One bad frame (usually MemoryError) must not end the program:
+                # stop the vehicle, note the cause once, and try the next frame.
+                errors += 1
+                sender.send(approach_control.STOP, time.ticks_ms(), force=True)
+                robot.dets, robot.sig = [], approach_control.STOP
+                gc.collect()
+                log_error(e, errors)
+                if errors >= MAX_FRAME_ERRORS:
+                    raise
             n += 1
             if n % LED_EVERY == 0:
                 led.toggle()
@@ -208,5 +363,18 @@ def main():
         led.set(False)
 
 
+def show_startup_error():
+    """Fast red blink forever: the program stopped, see error_log.txt."""
+    led = camlib.Led("LED_RED")
+    while True:
+        led.toggle()
+        time.sleep_ms(150)
+
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:
+        _logged[0] = 0                      # always record why the program ended
+        log_error(e, 0)
+        show_startup_error()

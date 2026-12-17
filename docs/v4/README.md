@@ -33,6 +33,31 @@ py .\run_rollie_paw.py
 
 기존 UNO UART 규격을 사용한다. `0`은 정지, `5`는 수거 요청이다. 수거 시퀀스는 UNO가 실행한다. 웹 미리보기는 녹화 프레임이고, 별도의 [v3/v4 USB 모니터](../../sites/nicla-cleaner-landscape/README.md)에서 연결된 보드의 영상을 볼 수 있다.
 
+## 휴대폰 앱 (선택)
+
+v4 주행은 그대로 두고, 같은 보드에서 배변 기록 앱을 함께 쓸 수 있다.
+
+1. 위 2번 파일에 더해 `app_http.py`, `app.html`을 복사한다.
+2. `wifi_config_example.py`를 `wifi_config.py`로 복사해 `WIFI_MODE = "sta"`, 핫스팟 이름·비밀번호를 적는다. 휴대폰 핫스팟은 2.4 GHz로 켠다. 학교 Wi-Fi(WPA2-Enterprise)는 안 된다.
+3. 보드를 켜면 Wi-Fi에 뒤에서 붙고, 시리얼에 `# app http ready: http://<IP>:8080/`이 나온다. 같은 핫스팟의 휴대폰으로 그 주소를 연다.
+
+- 앱 처리는 매 프레임 UART 신호를 보낸 뒤에 돌고, UART에는 아무것도 쓰지 않는다. Wi-Fi가 없거나 앱 파일이 없으면 주행은 예전과 같다. 앱에서 오류가 나면 앱만 꺼진다.
+- 앱 페이지를 처음 열 때(약 60 KB 전송) 그 프레임이 늦어지므로, 차량이 멈춰 있을 때 연다.
+- 기록 확정 조건, 화면, 무료 Gemini 키 만드는 법은 [main의 docs/app.md](https://github.com/SuyongHuh1/nicla-tool/blob/main/docs/app.md)를 따른다.
+- 보드에서 아직 실행해 보지 않았다. `tests/test_v4_app.py`가 PC에서 Wi-Fi 재연결, UART 출력 불변, v4 대상으로 상태 응답, 앱 오류 격리를 확인한다.
+
+
+### 실시간 인식 화면 (Wi-Fi)
+
+같은 Wi-Fi(핫스팟)에 붙은 휴대폰이나 노트북 브라우저에서 `http://<Nicla IP>:8080/view` 를 연다.
+
+- 노란 박스: FOMO 모델 후보와 신뢰도(%) — 모델만 본 것
+- 초록 박스: 색 확인과 5프레임 중 3프레임을 통과한 분변 — 차량이 실제로 따라가는 대상
+- 위쪽 글자: 지금 UNO로 보내는 신호(STOP/LEFT/RIGHT/FORWARD/BACK/ARRIVED)와 fps
+
+노란 박스만 뜨고 초록 박스가 안 뜨면 색 조건(진한 갈색)에서 떨어진 것이다. 박스가 아예 없으면 모델이 못 본 것이다.
+영상은 그 프레임의 UART 신호를 보낸 뒤에 보낸다. 시청자는 한 명만 받고, 0.25초 안에 못 받는 시청자는 끊는다. 보는 동안 fps는 조금 떨어진다. 앱의 "기기" 탭 화면도 같은 영상을 쓴다.
+
 ## 이동 모듈 통합
 
 [UNO 통합 스케치와 차량 팀 작업](../../vehicle/rollie_paw_uno/README.md)을 참고한다. UNO와 Nicla를 각각 USB에 연결하면 실시간 화면에서 감지 대상은 Nicla가 제공하고, 현재 작업은 UNO가 제공한다.
